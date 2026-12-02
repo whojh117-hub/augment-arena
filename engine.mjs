@@ -913,8 +913,9 @@ class Game {
         break;
       }
       case 'x_tsunami': {      // 해일: 파도벽 2번
-        const dir = Math.cos(ang) >= 0 ? 1 : -1; this.ufx(p, id, { a: dir > 0 ? 0 : Math.PI, life: 3.6, max: 3.6 });
-        const wave = () => { const x0 = dir > 0 ? -60 : W + 60, x1 = dir > 0 ? W * 0.62 : W * 0.38; this.uzone(p, 'x_tsu', { x: x0, y: H / 2, a: dir > 0 ? 0 : Math.PI, len: Math.abs(x1 - x0), life: 2.8, max: 2.8 }); this.pools.push({ kind: 'tsu', owner: p.idx, x: x0, y: H / 2, dir, x0, x1, T: 2, el: 0, hs: {}, t: 2, max: 2 }); };
+        const dir = Math.cos(ang) >= 0 ? 1 : -1; this.ufx(p, id, { a: dir > 0 ? 0 : Math.PI, life: 5, max: 5 });
+        const wave = () => { const x0 = dir > 0 ? -60 : W + 60, x1 = dir > 0 ? W + 60 : -60, T = 2 * (W + 120) / (W * 0.62 + 60);      // 맵 끝까지 (예전과 같은 속도)
+          this.uzone(p, 'x_tsu', { x: x0, y: H / 2, a: dir > 0 ? 0 : Math.PI, len: Math.abs(x1 - x0), w: T, life: T + 0.8, max: T + 0.8 }); this.pools.push({ kind: 'tsu', owner: p.idx, x: x0, y: H / 2, dir, x0, x1, T, el: 0, hs: {}, t: T, max: T }); };
         this.later(0.05, wave); this.later(1.55, wave);
         break;
       }
@@ -922,7 +923,7 @@ class Game {
       case 'x_light': p.ultUsed = 1; p.light = 10; p.lightT = 0; this.ufx(p, id, { r: 120, life: 1, max: 1 }); this.uzone(p, id, { r: 120, life: 10, max: 10 }); break;
       case 'x_clone': {      // 분신술: 분신 3개 5초, 내 평타를 따라 던짐
         p.clones = []; p.clonesT = 5; this.ufx(p, id, { life: 0.5, max: 0.5 });
-        for (let i = 0; i < 3; i++) { const aa = ang + Math.PI + (i - 1) * 2.1, o = { x: clamp(p.x + Math.cos(aa) * 70, R, W - R), y: clamp(p.y + Math.sin(aa) * 70, R, H - R) }; for (const w of WALLS) resolveCircleRect(o, R, w); o.x = clamp(o.x, R, W - R); o.y = clamp(o.y, R, H - R); o.fo = this.uzone(p, 'x_clone', { x: o.x, y: o.y, r: R, life: 5, max: 5 }); p.clones.push(o); }
+        for (let i = 0; i < 3; i++) { const aa = ang + Math.PI + (i - 1) * 2.1, o = { x: clamp(p.x + Math.cos(aa) * 70, R, W - R), y: clamp(p.y + Math.sin(aa) * 70, R, H - R) }; for (const w of WALLS) resolveCircleRect(o, R, w); o.x = clamp(o.x, R, W - R); o.y = clamp(o.y, R, H - R); o.ox = o.x - p.x; o.oy = o.y - p.y; o.fo = this.uzone(p, 'x_clone', { x: o.x, y: o.y, r: R, life: 5, max: 5 }); p.clones.push(o); }      // ox·oy: 닌자 기준 자리(닌자와 함께 움직임)
         break;
       }
       case 'x_hak': {      // 백열참: 무적으로 반경 160 안의 적을 10번 베기(각 5)
@@ -976,7 +977,8 @@ class Game {
     if (p.giant > 0) { p.giant -= dt; if (p.giant <= 0) { p.giant = 0; p.maxHp -= 60; p.hp = Math.min(p.hp, p.maxHp); } }
     if (p.light > 0) { p.light -= dt; if (p.alive) { p.lightT += dt; if (p.lightT >= 1) { p.lightT -= 1; for (const q of this.players) if (q.team === p.team && q.alive && Math.hypot(q.x - p.x, q.y - p.y) <= 120 + R && q.hp < q.maxHp) { const b4 = q.hp; q.hp = Math.min(q.maxHp, q.hp + 5); this.ev.push({ k: 'text', x: q.x, y: q.y - 30, txt: '+' + Math.round(q.hp - b4), col: '#6be08a' }); } } } }
     if (p.snipe) { p.snipe.t += dt; if (!p.alive) p.snipe = null; else if (p.snipe.t >= 5) this.fireSnipe(p); }
-    if (p.clones) { p.clonesT -= dt; if (p.clonesT <= 0 || !p.alive) { for (const c of p.clones) if (c.fo) c.fo.life = Math.min(c.fo.life, 0.01); p.clones = null; } }
+    if (p.clones) { p.clonesT -= dt; if (p.clonesT <= 0 || !p.alive) { for (const c of p.clones) if (c.fo) c.fo.life = Math.min(c.fo.life, 0.01); p.clones = null; }
+      else for (const c of p.clones) { c.x = clamp(p.x + c.ox, R, W - R); c.y = clamp(p.y + c.oy, R, H - R); for (const w of WALLS) resolveCircleRect(c, R, w); c.x = clamp(c.x, R, W - R); c.y = clamp(c.y, R, H - R); if (c.fo) { c.fo.x = c.x; c.fo.y = c.y; } } }      // 분신은 닌자와 같은 모양으로 따라 움직임
     if (p.leap) {
       const L = p.leap; L.t += dt; const f = Math.min(1, L.t / L.T), e = 1 - Math.pow(1 - f, 3); p.x = L.x0 + (L.ex - L.x0) * e; p.y = L.y0 + (L.ey - L.y0) * e; p.vx = p.vy = 0;
       if (f >= 1) { p.leap = null; if (p.alive) { this.fx.push({ k: 'ring', x: p.x, y: p.y, r: 95, life: 0.45, max: 0.45, col: '#ffd0a0' }); for (const q of this.foes(p)) if (q.alive && q.dashT <= 0 && Math.hypot(q.x - p.x, q.y - p.y) <= 95 + R) this.dealDamage(p, q, 20, { au: 1, slowT: 1.5, slowMul: 0.5 }); this.hitMinions(p.idx, m => Math.hypot(m.x - p.x, m.y - p.y) <= 95 + m.r, 20); } }
@@ -1494,4 +1496,4 @@ class Game {
 }
 
 export { Game, CHARS, CHAR_ORDER, W, H, MAPS, MAP_ORDER, resolveCircleRect };
-export const BUILD = 113;
+export const BUILD = 114;
