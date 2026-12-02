@@ -8,7 +8,7 @@ const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
 const W = eng.W;
 const cleanNick = v => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 8) : ''),
   nickOf = p => cleanNick(p && p.nk);
-const cid = ch => eng.CHAR_ORDER.find(k => eng.CHARS[k] === ch);
+const cid = ch => ch && ch.id;      // 증강을 고르면 캐릭터 정의가 플레이어별 복사본이 되므로 id로 구분
 export const SERVER_BUILD = eng.BUILD;
 
 // 상대 자리(1번) 기준 좌표계로 만든 상태를, 0번 자리 사람 기준(좌우 반전·자리 교체)으로 바꿈
@@ -20,18 +20,19 @@ export const mirrorSnap = s => {
     mm: 1, mn: (s.mn || []).map(m => { const o = m.slice(); o[1] = r1(W - m[1]); o[3] = r1(-m[3]); o[7] = 1 - m[7]; o[8] = r2(Math.PI - m[8]); return o; }), pw: (s.pw || []).map(w => [r1(W - w[0]), w[1], Math.round((Math.PI - w[2]) * 1000) / 1000, w[3], w[4], 1 - w[5], w[6], w[7]]), sc: [s.sc[1], s.sc[0]], rs: flip(s.rs), mw: flip(s.mw), ch: [s.ch[1], s.ch[0]], nk: [(s.nk || [])[1] || '', (s.nk || [])[0] || ''], p: [mp(s.p[1]), mp(s.p[0])],
     b: s.b.map(b => [b[0], r1(W - b[1]), b[2], r1(-b[3]), b[4], b[5], 1 - b[6], b[7], b[8]]),
     f: s.f.map(f => { const o = Object.assign({}, f, { x: r1(W - f.x) }); if (f.a != null) o.a = r2(Math.PI - f.a); if (f.f != null) o.f = flip(f.f); return o; }),
-    e: s.e.map(e => (e[1] === 'w' ? [e[0], 'w', 1 - e[2]] : e[1] === 'h' ? [e[0], 'h', r1(W - e[2]), e[3], e[4], 1 - e[5]] : [e[0], 't', r1(W - e[2]), e[3], e[4], e[5]])),
+    e: s.e.map(e => (e[1] === 'w' ? [e[0], 'w', 1 - e[2]] : e[1] === 'h' ? [e[0], 'h', r1(W - e[2]), e[3], e[4], 1 - e[5], e[6] | 0] : [e[0], 't', r1(W - e[2]), e[3], e[4], e[5]])),
   });
 };
 
 class Session {
-  constructor(hub, room, ca, cb, charA, charB, nickA, nickB) {
-    this.hub = hub; this.room = room; this.c = [ca, cb]; this.nk = [nickA || '', nickB || '']; this.game = new eng.Game(charA, charB, 'normal', pickMap()); this.game.remote = true;
+  constructor(hub, room, ca, cb, charA, charB, nickA, nickB, ag) {
+    this.hub = hub; this.room = room; this.c = [ca, cb]; this.nk = [nickA || '', nickB || '']; this.ag = !!ag; this.game = this.mk(charA, charB);
     this.inp = [{ mx: 0, my: 0, h: 0 }, { mx: 0, my: 0, h: 0 }]; this.lastQ = [0, 0]; this.ackQ = [0, 0]; this.rx = [Date.now(), Date.now()]; this.rm = [0, 0]; this.rmc = [null, null];
     this.gaps = []; this.bid = 0; this.fid = 0; this.eid = 0; this.evBuf = []; this.n = 0; this.acc = 0; this.last = performance.now(); this.sent = 0;
     ca.sess = { s: this, k: 0 }; cb.sess = { s: this, k: 1 }; ca.ackN = cb.ackN = 0;
     this.timer = setInterval(() => this.tick(), 8);
   }
+  mk(a, b) { const g = new eng.Game(a, b, 'normal', pickMap()); g.remote = true; g.augOn = this.ag; g.augLim = 15; return g; }      // 증강: 방장이 켰으면 사용, 고르는 시간 15초
   input(k, i) {
     const g = this.game; this.rx[k] = Date.now();
     const mx = Math.max(-1, Math.min(1, +i.mx || 0)), my = Math.max(-1, Math.min(1, +i.my || 0));
@@ -40,6 +41,7 @@ class Session {
       if (!Array.isArray(q) || !(q[0] > this.lastQ[k])) continue; this.lastQ[k] = q[0];
       if (q[1] === 'd') g.pressDashP(k, typeof q[2] === 'number' ? (k === 0 ? -q[2] : q[2]) : 0, +q[3] || 0); else if (q[1] === 'a') g.pressAttackP(k, typeof q[2] === 'number' ? (k === 0 ? Math.PI - q[2] : q[2]) : undefined);
       else if (q[1] === 's') g.pressSkillP(k, q[2] | 0, typeof q[3] === 'number' ? (k === 0 ? Math.PI - q[3] : q[3]) : undefined, typeof q[4] === 'number' ? q[4] : undefined);
+      else if (q[1] === 'g') g.pickAug(k, String(q[2]));      // 증강 고르기
     }
   }
   stat() {      // 진단: 최근 3초 상태 전송 간격 (평균/최대, ms)
@@ -51,7 +53,7 @@ class Session {
     this.rm[k] = 1; if (eng.CHAR_ORDER.includes(ch)) this.rmc[k] = ch;
     if (this.rm[0] && this.rm[1] && this.game.ph === 'over') {
       const P = this.game.players, a = this.rmc[0] || cid(P[0].ch), b = this.rmc[1] || cid(P[1].ch);
-      if (a !== cid(P[0].ch) || b !== cid(P[1].ch)) { this.game = new eng.Game(a, b, 'normal', pickMap()); this.game.remote = true; } else { this.game.setMap(pickMap()); this.game.startMatch(); }
+      if (a !== cid(P[0].ch) || b !== cid(P[1].ch)) this.game = this.mk(a, b); else { this.game.setMap(pickMap()); this.game.startMatch(); }
       this.rm = [0, 0]; this.rmc = [null, null]; this.evBuf = [];
     }
   }
@@ -62,7 +64,7 @@ class Session {
     while (this.acc >= STEP) {
       for (let k = 0; k < 2; k++) { const stale = Date.now() - this.rx[k] > 1500, p = g.players[k]; p.inp = stale ? { mx: 0, my: 0 } : { mx: this.inp[k].mx, my: this.inp[k].my }; p.atkHold = stale ? false : !!this.inp[k].h; }
       g.update(STEP); this.acc -= STEP; this.ackQ = this.lastQ.slice();      // 입력은 계산에 반영된 다음 틱부터 "받았다"고 알림
-      for (const e of g.ev) if (e.k === 'hit') this.evBuf.push({ t: now, a: [++this.eid, 'h', r1(e.x), r1(e.y), e.d, e.to] }); else if (e.k === 'text') this.evBuf.push({ t: now, a: [++this.eid, 't', r1(e.x), r1(e.y), e.txt, e.col] }); else if (e.k === 'swap') this.evBuf.push({ t: now, a: [++this.eid, 'w', e.p] });
+      for (const e of g.ev) if (e.k === 'hit') this.evBuf.push({ t: now, a: [++this.eid, 'h', r1(e.x), r1(e.y), e.d, e.to, e.au ? 1 : 0] }); else if (e.k === 'text') this.evBuf.push({ t: now, a: [++this.eid, 't', r1(e.x), r1(e.y), e.txt, e.col] }); else if (e.k === 'swap') this.evBuf.push({ t: now, a: [++this.eid, 'w', e.p] });
       g.ev = [];
     }
     this.evBuf = this.evBuf.filter(x => now - x.t < 1200);
@@ -74,13 +76,14 @@ class Session {
   send() {
     const g = this.game, P = g.players;
     const pl = P.map(p => [r1(p.x), r1(p.y), r1(p.vx), r1(p.vy), r2(p.aim), r1(p.hp), p.maxHp, p.alive ? 1 : 0, r2(p.stun), r2(p.slowT), r1(p.shield), p.shieldMax, r2(p.shieldT), r2(p.drT), r2(p.haste), r2(p.dashT),
-      p.charge ? [r2(p.charge.dx), r2(p.charge.dy)] : 0, r2(p.atkCd), r2(p.dashCd), r2(p.skCd[0]), r2(p.skCd[1]), r2(p.skCd[2]), r2(p.slowMul), p.dashN | 0, r2(Math.max(0, p.stl)), p.emp ? 1 : 0, p.cnt ? r2(p.cnt.t) : 0, p.rage ? 1 : 0, p.hits | 0, p.adv ? 1 : 0, p.tm | 0, r2(p.sil), p.nin | 0, r2(p.ninT || 0)]);      // 23~26: 대시 충전, 은신 남은 시간, 기본공격 강화, 반격 남은 시간
+      p.charge ? [r2(p.charge.dx), r2(p.charge.dy)] : 0, r2(p.atkCd), r2(p.dashCd), r2(p.skCd[0]), r2(p.skCd[1]), r2(p.skCd[2]), r2(p.slowMul), p.dashN | 0, r2(Math.max(0, p.stl)), p.emp ? 1 : 0, p.cnt ? r2(p.cnt.t) : 0, p.rage ? 1 : 0, p.hits | 0, p.adv ? 1 : 0, p.tm | 0, r2(p.sil), p.nin | 0, r2(p.ninT || 0), r2(p.ugF || 0), p.ugR ? 1 : 0, p.snipe ? r2(p.snipe.t) : -1, r2(p.giant || 0), r2(p.light || 0), [p.aug.stat || '', p.aug.skill || '', p.aug.ult || ''].join('|'), r2(p.ghost || 0), p.cBonus | 0]);      // 34~41: 궁극기 게이지·준비, 저격 조준, 거신화, 천상의 빛, 증강, 바람, 반격 추가 피해      // 23~26: 대시 충전, 은신 남은 시간, 기본공격 강화, 반격 남은 시간
     const bl = g.bullets.slice(0, 18).map(b => [b._i || (b._i = ++this.bid), r1(b.x), r1(b.y), r1(b.vx), r1(b.vy), b.r, b.owner, b.col || 0, (b.pierce || b.wp) ? 1 : 0]);
-    const fl = g.fx.slice(0, 10).map(f => { if (!f._i) f._i = ++this.fid; const o = { i: f._i, k: f.k, x: r1(f.x), y: r1(f.y), l: r2(f.life), m: r2(f.max), c: f.col }; if (f.a != null) o.a = r2(f.a); if (f.r != null) o.r = r1(f.r); if (f.len != null) { o.len = r1(f.len); o.w = r1(f.w); } if (f.arc != null) o.arc = r2(f.arc); if (f.follow != null) o.f = f.follow; if (f.fist) o.fi = 1; return o; });
-    const mn = g.minions.slice(0, 10).map(m => [m.id, r1(m.x), r1(m.y), r1(m.vx), r1(m.vy), r1(m.hp), m.kind === 'orb' ? 1 : 0, m.owner, r2(m.aim), m.fire ? 1 : 0, m.maxHp, m.r, m.guard > 0 ? 1 : 0]);
+    const fl = g.fx.slice(0, 16).map(f => { if (!f._i) f._i = ++this.fid; const o = { i: f._i, k: f.k, x: r1(f.x), y: r1(f.y), l: r2(f.life), m: r2(f.max), c: f.col }; if (f.a != null) o.a = r2(f.a); if (f.r != null) o.r = r1(f.r); if (f.len != null) { o.len = r1(f.len); o.w = r1(f.w); } if (f.arc != null) o.arc = r2(f.arc); if (f.follow != null) o.f = f.follow; if (f.fist) o.fi = 1; return o; });
+    const mn = g.minions.slice(0, 10).map(m => [m.id, r1(m.x), r1(m.y), r1(m.vx), r1(m.vy), r1(m.hp), m.kind === 'orb' ? 1 : 0, m.owner, r2(m.aim), m.fire ? 1 : 0, m.maxHp, m.r, m.guard > 0 ? 1 : 0, r1(m.life || 0), m.maxLife || 0, m.uk || 0]);
     const pw = g.pw.map(w => [r1(w.cx), r1(w.cy), Math.round(w.a * 1000) / 1000, w.fw, w.fh, w.own, r2(w.t), w.max]);
     const s = { n: ++this.n, mn, pw, ph: g.ph, tm: r2(g.timer), ft: r2(g.fightT), rd: g.round, sc: g.score, rs: g.res ? g.res.w : null, mw: g.matchWinner, ch: [cid(P[0].ch), cid(P[1].ch)], nk: this.nk, mp: g.mapId, es: g.ess ? [g.ess.up ? 1 : 0, r2(g.ess.t)] : 0, a: 0, p: pl, b: bl, f: fl, e: this.evBuf.slice(-10).map(x => x.a) };
-    const sB = Object.assign({}, s, { a: this.ackQ[1] }), sA = mirrorSnap(Object.assign({}, s, { a: this.ackQ[0] }));
+    const agFor = k => (g.ph === 'aug' ? { k: g.augK, t: r2(g.timer), o: P[k].augOff || [], pk: P[k].augPick || null, op: P.every((q, i) => i === k || q.augPick) ? 1 : 0 } : null);      // 증강 고르기: 받는 사람의 카드
+    const sB = Object.assign({}, s, { a: this.ackQ[1], ag: agFor(1) }), sA = mirrorSnap(Object.assign({}, s, { a: this.ackQ[0] })); sA.ag = agFor(0);
     const go = () => {      // 흐름 제어: 상대가 받았다고 알려온 번호보다 너무 앞서 있으면(회선이 느려 쌓이는 중) 드물게만 보내 지연이 수 초로 불어나는 걸 막음
       const S = [sA, sB];
       for (let k = 0; k < 2; k++) { const c = this.c[k], lag = this.n - (c.ackN || 0); if (lag > 48 && this.n % (lag > 150 ? 30 : 8) !== 0) { this.skipped = (this.skipped || 0) + 1; continue; } c.send({ t: 'snap', s: S[k] }); }
@@ -94,14 +97,15 @@ class Session {
 // 각 사람에게 보내는 상태는 1대1과 같은 규칙입니다: 화면 쪽에서 좌우를 한 번 뒤집어 그리므로,
 // 상태는 "내 시점의 좌우 반전"으로 만들어 보내고, 선수 순서는 [상대2, 상대1, 아군, 나]로 보냅니다(화면에서는 내 쪽이 0번).
 class QuadSession {
-  constructor(hub, room, conns, chars, nicks) {
-    this.hub = hub; this.room = room; this.c = conns; this.N = 4; this.nk = nicks || ['', '', '', ''];
-    this.game = new eng.Game(null, null, 'normal', pickMap(), chars); this.game.remote = true;
+  constructor(hub, room, conns, chars, nicks, ag) {
+    this.hub = hub; this.room = room; this.c = conns; this.N = 4; this.nk = nicks || ['', '', '', '']; this.ag = !!ag;
+    this.game = this.mk(chars);
     const z = () => [0, 0, 0, 0]; this.inp = [0, 1, 2, 3].map(() => ({ mx: 0, my: 0, h: 0 })); this.lastQ = z(); this.ackQ = z(); this.rx = [1, 2, 3, 4].map(() => Date.now()); this.rm = z(); this.rmc = [null, null, null, null];
     this.gaps = []; this.bid = 0; this.fid = 0; this.eid = 0; this.evBuf = []; this.n = 0; this.acc = 0; this.last = performance.now(); this.sent = 0;
     conns.forEach((c, k) => { c.sess = { s: this, k }; c.ackN = 0; });
     this.timer = setInterval(() => this.tick(), 8);
   }
+  mk(chars) { const g = new eng.Game(null, null, 'normal', pickMap(), chars); g.remote = true; g.augOn = this.ag; g.augLim = 15; return g; }
   input(k, i) {
     const g = this.game; this.rx[k] = Date.now();
     const mx = Math.max(-1, Math.min(1, +i.mx || 0)), my = Math.max(-1, Math.min(1, +i.my || 0)), A = k < 2;      // 왼쪽 팀 사람의 화면은 반전돼 있으므로 좌우를 되돌림
@@ -110,6 +114,7 @@ class QuadSession {
       if (!Array.isArray(q) || !(q[0] > this.lastQ[k])) continue; this.lastQ[k] = q[0];
       if (q[1] === 'd') g.pressDashP(k, typeof q[2] === 'number' ? (A ? -q[2] : q[2]) : 0, +q[3] || 0); else if (q[1] === 'a') g.pressAttackP(k, typeof q[2] === 'number' ? (A ? Math.PI - q[2] : q[2]) : undefined);
       else if (q[1] === 's') g.pressSkillP(k, q[2] | 0, typeof q[3] === 'number' ? (A ? Math.PI - q[3] : q[3]) : undefined, typeof q[4] === 'number' ? q[4] : undefined);
+      else if (q[1] === 'g') g.pickAug(k, String(q[2]));
     }
   }
   stat() { const g = this.gaps; if (g.length < 5) return null; let sum = 0, mx = 0; for (const x of g) { sum += x[1]; if (x[1] > mx) mx = x[1]; } return [Math.round(sum / g.length), Math.round(mx)]; }
@@ -117,7 +122,7 @@ class QuadSession {
     this.rm[k] = 1; if (eng.CHAR_ORDER.includes(ch)) this.rmc[k] = ch;
     if (this.rm.every(x => x) && this.game.ph === 'over') {
       const P = this.game.players, chars = P.map((p, i) => this.rmc[i] || cid(p.ch));
-      if (chars.some((x, i) => x !== cid(P[i].ch))) { this.game = new eng.Game(null, null, 'normal', pickMap(), chars); this.game.remote = true; } else { this.game.setMap(pickMap()); this.game.startMatch(); }
+      if (chars.some((x, i) => x !== cid(P[i].ch))) this.game = this.mk(chars); else { this.game.setMap(pickMap()); this.game.startMatch(); }
       this.rm = [0, 0, 0, 0]; this.rmc = [null, null, null, null]; this.evBuf = [];
     }
   }
@@ -128,7 +133,7 @@ class QuadSession {
     while (this.acc >= STEP) {
       for (let k = 0; k < 4; k++) { const stale = Date.now() - this.rx[k] > 1500, p = g.players[k]; p.inp = stale ? { mx: 0, my: 0 } : { mx: this.inp[k].mx, my: this.inp[k].my }; p.atkHold = stale ? false : !!this.inp[k].h; }
       g.update(STEP); this.acc -= STEP; this.ackQ = this.lastQ.slice();
-      for (const e of g.ev) if (e.k === 'hit') this.evBuf.push({ t: now, a: [++this.eid, 'h', r1(e.x), r1(e.y), e.d, e.to] }); else if (e.k === 'text') this.evBuf.push({ t: now, a: [++this.eid, 't', r1(e.x), r1(e.y), e.txt, e.col] }); else if (e.k === 'swap') this.evBuf.push({ t: now, a: [++this.eid, 'w', e.p] });
+      for (const e of g.ev) if (e.k === 'hit') this.evBuf.push({ t: now, a: [++this.eid, 'h', r1(e.x), r1(e.y), e.d, e.to, e.au ? 1 : 0] }); else if (e.k === 'text') this.evBuf.push({ t: now, a: [++this.eid, 't', r1(e.x), r1(e.y), e.txt, e.col] }); else if (e.k === 'swap') this.evBuf.push({ t: now, a: [++this.eid, 'w', e.p] });
       g.ev = [];
     }
     this.evBuf = this.evBuf.filter(x => now - x.t < 1200);
@@ -140,10 +145,10 @@ class QuadSession {
   send() {
     const g = this.game, P = g.players;
     const pl = P.map(p => [r1(p.x), r1(p.y), r1(p.vx), r1(p.vy), r2(p.aim), r1(p.hp), p.maxHp, p.alive ? 1 : 0, r2(p.stun), r2(p.slowT), r1(p.shield), p.shieldMax, r2(p.shieldT), r2(p.drT), r2(p.haste), r2(p.dashT),
-      p.charge ? [r2(p.charge.dx), r2(p.charge.dy)] : 0, r2(p.atkCd), r2(p.dashCd), r2(p.skCd[0]), r2(p.skCd[1]), r2(p.skCd[2]), r2(p.slowMul), p.dashN | 0, r2(Math.max(0, p.stl)), p.emp ? 1 : 0, p.cnt ? r2(p.cnt.t) : 0, p.rage ? 1 : 0, p.hits | 0, p.adv ? 1 : 0, p.tm | 0, r2(p.sil), p.nin | 0, r2(p.ninT || 0)]);
+      p.charge ? [r2(p.charge.dx), r2(p.charge.dy)] : 0, r2(p.atkCd), r2(p.dashCd), r2(p.skCd[0]), r2(p.skCd[1]), r2(p.skCd[2]), r2(p.slowMul), p.dashN | 0, r2(Math.max(0, p.stl)), p.emp ? 1 : 0, p.cnt ? r2(p.cnt.t) : 0, p.rage ? 1 : 0, p.hits | 0, p.adv ? 1 : 0, p.tm | 0, r2(p.sil), p.nin | 0, r2(p.ninT || 0), r2(p.ugF || 0), p.ugR ? 1 : 0, p.snipe ? r2(p.snipe.t) : -1, r2(p.giant || 0), r2(p.light || 0), [p.aug.stat || '', p.aug.skill || '', p.aug.ult || ''].join('|'), r2(p.ghost || 0), p.cBonus | 0]);      // 34~41: 궁극기 게이지·준비, 저격 조준, 거신화, 천상의 빛, 증강, 바람, 반격 추가 피해
     const bl = g.bullets.slice(0, 30).map(b => [b._i || (b._i = ++this.bid), r1(b.x), r1(b.y), r1(b.vx), r1(b.vy), b.r, b.owner, b.col || 0, (b.pierce || b.wp) ? 1 : 0]);
-    const fl = g.fx.slice(0, 14).map(f => { if (!f._i) f._i = ++this.fid; const o = { i: f._i, k: f.k, x: r1(f.x), y: r1(f.y), l: r2(f.life), m: r2(f.max), c: f.col }; if (f.a != null) o.a = r2(f.a); if (f.r != null) o.r = r1(f.r); if (f.len != null) { o.len = r1(f.len); o.w = r1(f.w); } if (f.arc != null) o.arc = r2(f.arc); if (f.follow != null) o.f = f.follow; if (f.fist) o.fi = 1; return o; });
-    const mn = g.minions.slice(0, 14).map(m => [m.id, r1(m.x), r1(m.y), r1(m.vx), r1(m.vy), r1(m.hp), m.kind === 'orb' ? 1 : 0, m.owner, r2(m.aim), m.fire ? 1 : 0, m.maxHp, m.r, m.guard > 0 ? 1 : 0]);
+    const fl = g.fx.slice(0, 18).map(f => { if (!f._i) f._i = ++this.fid; const o = { i: f._i, k: f.k, x: r1(f.x), y: r1(f.y), l: r2(f.life), m: r2(f.max), c: f.col }; if (f.a != null) o.a = r2(f.a); if (f.r != null) o.r = r1(f.r); if (f.len != null) { o.len = r1(f.len); o.w = r1(f.w); } if (f.arc != null) o.arc = r2(f.arc); if (f.follow != null) o.f = f.follow; if (f.fist) o.fi = 1; return o; });
+    const mn = g.minions.slice(0, 14).map(m => [m.id, r1(m.x), r1(m.y), r1(m.vx), r1(m.vy), r1(m.hp), m.kind === 'orb' ? 1 : 0, m.owner, r2(m.aim), m.fire ? 1 : 0, m.maxHp, m.r, m.guard > 0 ? 1 : 0, r1(m.life || 0), m.maxLife || 0, m.uk || 0]);
     const pw = g.pw.map(w => [r1(w.cx), r1(w.cy), Math.round(w.a * 1000) / 1000, w.fw, w.fh, w.own, r2(w.t), w.max]);
     const base = { n: ++this.n, ph: g.ph, tm: r2(g.timer), ft: r2(g.fightT), rd: g.round, mp: g.mapId, es: g.ess ? [g.ess.up ? 1 : 0, r2(g.ess.t)] : 0, q: 1 };
     const ev = this.evBuf.slice(-14).map(x => x.a), res = g.res ? g.res.w : null;
@@ -158,7 +163,8 @@ class QuadSession {
         p: order.map(i => mp(pl[i])),
         b: bl.map(b => [b[0], X(b[1]), b[2], fx ? r1(-b[3]) : b[3], b[4], b[5], pos[b[6]], b[7], b[8]]),
         f: fl.map(f => { const o = Object.assign({}, f, { x: X(f.x) }); if (fx && f.a != null) o.a = r2(Math.PI - f.a); if (f.f != null && f.f >= 0) o.f = pos[f.f]; return o; }),
-        e: ev.map(e => (e[1] === 'w' ? [e[0], 'w', pos[e[2]]] : e[1] === 'h' ? [e[0], 'h', X(e[2]), e[3], e[4], pos[e[5]]] : [e[0], 't', X(e[2]), e[3], e[4], e[5]])),
+        e: ev.map(e => (e[1] === 'w' ? [e[0], 'w', pos[e[2]]] : e[1] === 'h' ? [e[0], 'h', X(e[2]), e[3], e[4], pos[e[5]], e[6] | 0] : [e[0], 't', X(e[2]), e[3], e[4], e[5]])),
+        ag: g.ph === 'aug' ? { k: g.augK, t: r2(g.timer), o: P[v].augOff || [], pk: P[v].augPick || null, op: P.every((q, i) => i === v || q.augPick) ? 1 : 0 } : null,
         mn: mn.map(m => { const o = m.slice(); o[1] = X(m[1]); if (fx) { o[3] = r1(-m[3]); o[8] = r2(Math.PI - m[8]); } o[7] = pos[m[7]]; return o; }),
         pw: pw.map(w => [X(w[0]), w[1], fx ? Math.round((Math.PI - w[2]) * 1000) / 1000 : w[2], w[3], w[4], pos[w[5]], w[6], w[7]]),
       });
@@ -219,7 +225,7 @@ export class Hub {
     let bad = false;
     for (const [c, p] of L) if (p.v !== SERVER_BUILD) { bad = true; if (!c.verrAt || Date.now() - c.verrAt > 3000) { c.verrAt = Date.now(); c.send({ t: 'verr', v: SERVER_BUILD }); } }
     if (bad) return;
-    this.sessions.set(room, new QuadSession(this, room, L.map(x => x[0]), L.map(x => x[1].c), L.map(x => nickOf(x[1]))));
+    const hq = L.find(x => x[1].qh); this.sessions.set(room, new QuadSession(this, room, L.map(x => x[0]), L.map(x => x[1].c), L.map(x => nickOf(x[1])), !!(hq && hq[1].ag)));
   }
   checkSession(room) {
     if (room.slice(0, 2) === 'q-') { if (!this.sessions.has(room)) this.checkQuad(room); return; }
@@ -231,7 +237,7 @@ export class Hub {
     let bad = false;
     for (const [c, p] of [hh, gg]) if (p.v !== SERVER_BUILD) { bad = true; if (!c.verrAt || Date.now() - c.verrAt > 3000) { c.verrAt = Date.now(); c.send({ t: 'verr', v: SERVER_BUILD }); } }
     if (bad || !eng.CHAR_ORDER.includes(hh[1].c) || !eng.CHAR_ORDER.includes(gg[1].c)) return;
-    this.sessions.set(room, new Session(this, room, hh[0], gg[0], hh[1].c, gg[1].c, nickOf(hh[1]), nickOf(gg[1])));
+    this.sessions.set(room, new Session(this, room, hh[0], gg[0], hh[1].c, gg[1].c, nickOf(hh[1]), nickOf(gg[1]), !!hh[1].ag));
   }
   onMessage(c, msg) {
     c.lastSeen = Date.now();
