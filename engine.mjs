@@ -267,15 +267,15 @@ const AUG_ULT = {
     { id: 'x_leap', name: '도약', desc: '벽을 넘어 도약, 착지한 곳 20 피해 + 1.5초 50% 둔화', need: { sk: 0, n: 3 }, how: '강타 3번' }],
   tank: [{ id: 'x_quake', name: '지진', desc: '반경 200 안 25 피해 + 1초 기절', need: { sk: 2, n: 3 }, how: '대지 강타 3번' },
     { id: 'x_giant', name: '거신화', desc: '5초간 커지고 체력 +60, 쓰자마자 대지 강타(15), 평타 10, 돌진 폭 넓어짐', need: { sk: 0, n: 2, t: 5 }, how: '방패 2번 + 5초' }],
-  archer: [{ id: 'x_rain', name: '화살비', desc: '지정한 곳 반경 120에 2초간 총 40 피해', need: { t: 25 }, how: '25초' },
-    { id: 'x_snipe', name: '저격', desc: '눌러서 조준, 다시 누르면 아주 빠른 관통 화살. 오래 조준할수록 15 ~ 45', need: { sk: 2, n: 2, t: 5 }, how: '관통 화살 2번 + 5초' }],
+  archer: [{ id: 'x_rain', name: '화살비', desc: '지정한 곳 반경 120에 2초간 총 40 피해', need: { sk: 0, n: 3 }, how: '삼연사 3번' },
+    { id: 'x_snipe', name: '저격', desc: '누른 채로 끌어서 조준, 떼면 아주 빠른 관통 화살. 오래 누를수록 15 ~ 45 (2초면 최대)', need: { sk: 2, n: 2, t: 5 }, how: '관통 화살 2번 + 5초' }],
   mage: [{ id: 'x_meteor', name: '대운석', desc: '1.2초 뒤 큰 원에 40 피해, 원 밖으로 밀쳐냄', need: { sk: 0, n: 4 }, how: '화염구 4번' },
     { id: 'x_bliz', name: '블리자드', desc: '얼음 파편 30° 부채꼴, 20 피해 + 1.5초 얼음 → 0.5초 40% 둔화', need: { sk: 1, n: 3 }, how: '빙결 3번' },
     { id: 'x_mana', name: '마력 폭발', desc: '순간이동한 자리에 마력 구체가 남고, 궁극기로 모두 폭발 (반경 100 · 각 20)', need: { orb: 1 }, how: '마력 구체가 있으면' }],
   assassin: [{ id: 'x_exec', name: '처형', desc: '체력 30 이하(2대2는 20 이하)인 적 뒤로 순간이동 + 35 피해', need: { exec: 1 }, how: '적 체력 30 이하' }],
-  summoner: [{ id: 'x_ancient', name: '고대 용', desc: '큰 용(체력 100) 15초, 15% 빠름', need: { t: 30, drag: 1 }, how: '30초' },
-    { id: 'x_ice', name: '빙룡', desc: '체력 50 · 10초, 30% 빠르고 사거리가 길며 맞으면 40% 둔화. 사라지면 상대 모두 30% 둔화 1.5초', need: { t: 30, drag: 1 }, how: '30초' },
-    { id: 'x_fire', name: '화룡', desc: '체력 40 · 10초, 50% 빠름, 2초마다 화염구(직격 20 · 폭발 10). 사라지면 반경 120에 10 피해', need: { t: 30, drag: 1 }, how: '30초' }],
+  summoner: [{ id: 'x_ancient', name: '고대 용', desc: '큰 용(체력 100) 15초, 15% 빠름', need: { sk: 2, n: 3, drag: 1 }, how: '용의 힘·위치 이동 합쳐서 3번' },
+    { id: 'x_ice', name: '빙룡', desc: '체력 50 · 10초, 30% 빠르고 사거리가 길며 맞으면 40% 둔화. 사라지면 상대 모두 30% 둔화 1.5초', need: { sk: 2, n: 3, drag: 1 }, how: '용의 힘·위치 이동 합쳐서 3번' },
+    { id: 'x_fire', name: '화룡', desc: '체력 40 · 10초, 50% 빠름, 2초마다 화염구(직격 20 · 폭발 10). 사라지면 반경 120에 10 피해', need: { sk: 2, n: 3, drag: 1 }, how: '용의 힘·위치 이동 합쳐서 3번' }],
   tide: [{ id: 'x_tsunami', name: '해일', desc: '거대한 파도 2번, 파도 하나당 10 피해 + 살짝 밀침 + 1초 70% 둔화', need: { sk: 0, n: 2, alt: 1 }, how: '밀물 2번' },
     { id: 'x_whirl', name: '대소용돌이', desc: '4초간 반경 200 원이 주변 적을 끌어당김, 0.5초마다 3 피해', need: { sk: 2, n: 3 }, how: '용오름 3번' }],
   angel: [{ id: 'x_revive', name: '부활', desc: '쓰러지면 체력 50% · 구원 5스택으로 되살아남 (게임당 1번, 자동)', need: { passive: 1 }, how: '자동' },
@@ -834,14 +834,13 @@ class Game {
     if (N.once) return p.ultUsed ? [0, 0] : [1, 1];
     if (N.exec) { const thr = EXEC_HP[this.quad ? 1 : 0], ok = this.foes(p).some(q => q.alive && q.hp <= thr); return [ok ? 1 : 0, ok ? 1 : 0]; }
     if (N.orb) { const ok = this.pools.some(z => z.kind === 'mana' && z.owner === p.idx); return [ok ? 1 : 0, ok ? 1 : 0]; }
-    const f = (Math.min(p.ugN, N.n || 0) + (N.t ? Math.min(1, p.ugT / N.t) : 0)) / ultSegs(u);
-    let ok = f >= 0.999;
+    const f = N.n ? Math.min(p.ugN, N.n) / N.n : Math.min(1, p.ugT / N.t);      // 스킬+시간: 칸은 스킬만, 시간은 초로 따로 표시
+    let ok = f >= 0.999 && (!N.n || !N.t || p.ugT >= N.t - 1e-6);
     if (ok && N.drag && this.ultDragon(p)) ok = false;
     if (ok && u.id === 'x_hak' && !this.foes(p).some(q => q.alive && Math.hypot(q.x - p.x, q.y - p.y) <= 160 + R)) ok = false;      // 백열참: 사거리 안에 적이 있어야 씀
     return [ok ? 1 : 0, f];
   }
   tryUlt(p, ang, fr) {
-    if (p.snipe) { if (p.snipe.t >= 0.25) { this.fireSnipe(p, ang); return true; } return false; }
     if (p.sil > 0 || !p.ch.ult) return false;
     if (!this.ultState(p)[0]) return false;
     if ((p.ch.ult === 'x_leap' || p.ch.ult === 'x_exec') && isRoot(p)) return false;
@@ -885,7 +884,7 @@ class Game {
         break;
       }
       case 'x_rain': { const [x, y] = tgtPt(300); this.ufx(p, id, { x, y, r: 120 }); this.uzone(p, id, { x, y, r: 120, life: 2.6, max: 2.6 }); this.pools.push({ kind: 'rain', owner: p.idx, x, y, r: 120, t: 2.5, max: 2.5, tk: 0 }); break; }
-      case 'x_snipe': p.snipe = { t: 0 }; this.ufx(p, id, { life: 0.4, max: 0.4 }); break;
+      case 'x_snipe': p.snipe = { t: 2 * clamp(typeof fr === 'number' ? fr : 0, 0, 1) }; this.fireSnipe(p, ang); break;      // 누르고 있던 시간(화면이 fr로 보냄)으로 피해 결정
       case 'x_meteor': {      // 대운석: 1.2초 뒤 반경 150에 40, 원 밖으로 밀쳐냄
         const [x, y] = tgtPt(300); this.ufx(p, id, { x, y, r: 150, life: 1.3, max: 1.3 }); this.uzone(p, id, { x, y, r: 150, life: 1.2, max: 1.2 });
         this.later(1.2, () => {
@@ -972,11 +971,10 @@ class Game {
     if (!u) return false;
     const N = u.need;
     if (N.t && p.alive && p.ugN >= (N.n || 0) && !(N.drag && this.ultDragon(p))) p.ugT = Math.min(N.t, p.ugT + dt);
-    const st = this.ultState(p); p.ugR = st[0]; p.ugF = Math.round(st[1] * 100) / 100;
+    const st = this.ultState(p); p.ugR = st[0]; p.ugF = Math.round(st[1] * 100) / 100; p.ugS = N.n && N.t && p.ugN >= N.n && p.ugT < N.t ? Math.ceil(N.t - p.ugT) : 0;      // ugS: 남은 초
     if (p.uLock > 0) p.uLock -= dt;
     if (p.giant > 0) { p.giant -= dt; if (p.giant <= 0) { p.giant = 0; p.maxHp -= 60; p.hp = Math.min(p.hp, p.maxHp); } }
     if (p.light > 0) { p.light -= dt; if (p.alive) { p.lightT += dt; if (p.lightT >= 1) { p.lightT -= 1; for (const q of this.players) if (q.team === p.team && q.alive && Math.hypot(q.x - p.x, q.y - p.y) <= 120 + R && q.hp < q.maxHp) { const b4 = q.hp; q.hp = Math.min(q.maxHp, q.hp + 5); this.ev.push({ k: 'text', x: q.x, y: q.y - 30, txt: '+' + Math.round(q.hp - b4), col: '#6be08a' }); } } } }
-    if (p.snipe) { p.snipe.t += dt; if (!p.alive) p.snipe = null; else if (p.snipe.t >= 5) this.fireSnipe(p); }
     if (p.clones) { p.clonesT -= dt; if (p.clonesT <= 0 || !p.alive) { for (const c of p.clones) if (c.fo) c.fo.life = Math.min(c.fo.life, 0.01); p.clones = null; }
       else for (const c of p.clones) { c.x = clamp(p.x + c.ox, R, W - R); c.y = clamp(p.y + c.oy, R, H - R); for (const w of WALLS) resolveCircleRect(c, R, w); c.x = clamp(c.x, R, W - R); c.y = clamp(c.y, R, H - R); if (c.fo) { c.fo.x = c.x; c.fo.y = c.y; } } }      // 분신은 닌자와 같은 모양으로 따라 움직임
     if (p.leap) {
@@ -1007,7 +1005,6 @@ class Game {
     return p.uLock > 0;
   }
   aiUlt(p, e, dist, los) {      // 컴퓨터의 궁극기 사용
-    if (p.snipe) { if (p.snipe.t >= 2) { p.want.sk[3] = 1; p.want.angs[3] = Math.atan2(e.y - p.y, e.x - p.x); } return; }
     if (!p.ugR) return;
     const id = p.ch.ult; let use = false;
     if (id === 'x_split') use = dist < 300; else if (id === 'x_leap') use = dist < 300 && dist > 80; else if (id === 'x_quake') use = dist < 190;
@@ -1015,7 +1012,7 @@ class Game {
     else if (id === 'x_bliz') use = dist < 480 && los; else if (id === 'x_mana') use = this.pools.some(z => z.kind === 'mana' && z.owner === p.idx && Math.hypot(e.x - z.x, e.y - z.y) < 100 + R);
     else if (id === 'x_whirl') use = dist < 230; else if (id === 'x_tsunami') use = dist < 520; else if (id === 'x_light') use = p.hp < p.maxHp * 0.6;
     else if (id === 'x_clone') use = dist < 320; else use = true;      // 처형·용·백열참: 쓸 수 있으면 바로
-    if (use) { p.want.sk[3] = 1; p.want.angs[3] = Math.atan2(e.y - p.y, e.x - p.x); }
+    if (use) { p.want.sk[3] = 1; p.want.angs[3] = Math.atan2(e.y - p.y, e.x - p.x); if (id === 'x_snipe') p.want.dists[3] = 0.5 + Math.random() * 0.5; }
   }
   // ── 소환사: 벽·소환물 ──
   wallRect(p, f, ang, force) {      // 벽이 설 자리(자유 각도). 다른 벽(맵 벽·소환 벽) 위에도 설치 가능, 맵 밖으로 나가면 안쪽으로 밀어 넣음
@@ -1496,4 +1493,4 @@ class Game {
 }
 
 export { Game, CHARS, CHAR_ORDER, W, H, MAPS, MAP_ORDER, resolveCircleRect };
-export const BUILD = 114;
+export const BUILD = 115;
