@@ -34,7 +34,7 @@ class Session {
   }
   mk(a, b) { const g = new eng.Game(a, b, 'normal', pickMap()); g.remote = true; g.augOn = this.ag; g.augLim = 15; return g; }      // 증강: 방장이 켰으면 사용, 고르는 시간 15초
   input(k, i) {
-    const g = this.game; this.rx[k] = Date.now();
+    const g = this.game; this.rx[k] = Date.now(); if (typeof i.rt === 'number' && g.players[k]) g.players[k].lat = Math.max(0, Math.min(0.15, i.rt / 2000));      // 한쪽 지연(초)
     const mx = Math.max(-1, Math.min(1, +i.mx || 0)), my = Math.max(-1, Math.min(1, +i.my || 0));
     this.inp[k] = { mx: k === 0 ? -mx : mx, my, h: i.h ? 1 : 0 };      // 0번 자리 사람은 화면이 반전돼 있으므로 좌우를 되돌림
     for (const q of Array.isArray(i.q) ? i.q.slice(-8) : []) {
@@ -107,7 +107,7 @@ class QuadSession {
   }
   mk(chars) { const g = new eng.Game(null, null, 'normal', pickMap(), chars); g.remote = true; g.augOn = this.ag; g.augLim = 15; return g; }
   input(k, i) {
-    const g = this.game; this.rx[k] = Date.now();
+    const g = this.game; this.rx[k] = Date.now(); if (typeof i.rt === 'number' && g.players[k]) g.players[k].lat = Math.max(0, Math.min(0.15, i.rt / 2000));      // 한쪽 지연(초)
     const mx = Math.max(-1, Math.min(1, +i.mx || 0)), my = Math.max(-1, Math.min(1, +i.my || 0)), A = k < 2;      // 왼쪽 팀 사람의 화면은 반전돼 있으므로 좌우를 되돌림
     this.inp[k] = { mx: A ? -mx : mx, my, h: i.h ? 1 : 0 };
     for (const q of Array.isArray(i.q) ? i.q.slice(-8) : []) {

@@ -417,11 +417,11 @@ const CHARS = {
     rageAt: 70, passive: '합계 70 피해를 받으면(보호막 포함) 다음 대지 강타가 분노의 강타로 변해 피해 25 · 쓰면 원래대로(라운드마다 초기화)',
     skills: [
       { name: '방패', icon: '🛡️', desc: '3초간 내구도 40의 방패(체력 아래 파란 바) · 쿨타임은 방패가 끝난 뒤부터 8초', cd: 8, ai: { use: 'defend' }, fx: [{ t: 'shield', amount: 40, dur: 3 }] },
-      { name: '돌진', icon: '🐗', desc: '돌진하다 벽에 닿거나 사거리 끝에 이르면 그 자리에 원형 범위가 터져 15 피해(1회) + 기절 0.8초', cd: 9, ai: { use: 'attack', maxD: 300, minD: 90 }, fx: [{ t: 'charge', dist: 260, speed: 640, w: 64, dmg: 15, endR: 100, endStun: 0.8, col: '#5b8def' }] },
+      { name: '돌진', icon: '🐗', desc: '돌진하다 벽에 닿거나 사거리 끝에 이르면 그 자리에 원형 범위가 터져 10 피해(1회) + 기절 0.8초', cd: 9, ai: { use: 'attack', maxD: 300, minD: 90 }, fx: [{ t: 'charge', dist: 260, speed: 640, w: 64, dmg: 10, endR: 100, endStun: 0.8, col: '#5b8def' }] },
       { name: '대지 강타', icon: '💥', desc: '주변 15 피해 + 2초간 50% 둔화 (분노 상태면 분노의 강타: 25 피해)', cd: 6, ai: { use: 'attack', maxD: 100 }, fx: [{ t: 'aoe', radius: 90, dmg: 15, rageDmg: 25, slowT: 2, slowMul: 0.5, col: '#ffb347' }] },
     ] },
   warrior: { id: 'warrior', name: '전사', icon: '⚔️', atkIcon: '⚔️', color: '#ff8a4a', role: '근접 · 높은 공격력', hp: 110, speed: 220, keep: 64,
-    atk: { type: 'melee', dmg: 10, cd: 0.6, range: 72, arc: 2.2 },
+    atk: { type: 'melee', dmg: 13, cd: 0.6, range: 108, arc: 2.2 },      // 2026-12: 사거리 1.5배(72→108), 피해 13
     skills: [
       { name: '강타', icon: '🗡️', desc: '직선 범위가 보이고 0.25초 뒤 25 피해', cd: 5, ai: { use: 'attack', maxD: 195 }, fx: [{ t: 'line', len: 215, w: 68, dmg: 25, delay: 0.25, col: '#ff8a4a' }] },
       { name: '전사의 함성', icon: '📣', desc: '3초간 받는 피해 30% 감소, 최대 체력 +10(그 라운드 동안)', cd: 15, ai: { use: 'attack', maxD: 200 }, fx: [{ t: 'buff', dr: 0.3, dur: 3, maxHp: 10, col: '#ffd24a' }] },
@@ -806,7 +806,7 @@ class Game {
   pressSkill(i, ang, fr) { this.pressSkillP(0, i, ang, fr); }
   pressAttack(ang) { this.pressAttackP(0, ang); }
   // 플레이어 번호를 지정하는 입력 (온라인 대전에서 1번 입력용)
-  pressDashP(k, dx, dy) { if (this.ph === 'fight') { const w = this.players[k].want; w.dash = 1; const l = Math.hypot(dx, dy); w.dd = l > 0.2 ? [dx / l, dy / l] : null; } }      // dx,dy: 누른 사람 화면에서 정한 대시 방향(서버가 늦게 받아도 같은 방향으로 감)
+  pressDashP(k, dx, dy) { if (this.ph === 'fight') { this.dashUndo(this.players[k]); const w = this.players[k].want; w.dash = 1; const l = Math.hypot(dx, dy); w.dd = l > 0.2 ? [dx / l, dy / l] : null; } }      // dx,dy: 누른 사람 화면에서 정한 대시 방향(서버가 늦게 받아도 같은 방향으로 감)
   pressSkillP(k, i, ang, fr) { if (this.ph === 'fight' && i >= 0 && i < 4) { const w = this.players[k].want; w.sk[i] = 1; w.angs[i] = typeof ang === 'number' ? ang : null; w.dists[i] = typeof fr === 'number' ? fr : null; } }
   pressAttackP(k, ang) { if (this.ph === 'fight') { this.players[k].atkBuf = ATK_BUFFER; this.players[k].atkAng = typeof ang === 'number' ? ang : null; } }
 
@@ -903,6 +903,7 @@ class Game {
   dealDamage(src, t, dmg, o) {
     if (!t.alive || t.dashT > 0 || t.inv > 0) return false;
     if (t.cnt && src !== t) { this.blockedBy(t); return false; }      // 반격 중에는 어떤 공격(방향·거리 상관없이)도 막음
+    if (this.remote && t.lat > 0 && src !== t && (!t.rw || this.fightT - t.rw.t0 > 0.25)) t.rw = { t0: this.fightT, hp: t.hp, shield: t.shield, shieldT: t.shieldT, stun: t.stun, slowT: t.slowT, slowMul: t.slowMul, sil: t.sil, x: t.x, y: t.y };      // 대시 되돌리기용: 맞기 직전 상태
     const sp = src && src.ch ? src : null, basic = !!((o && o.basic) || (sp && this._basic === sp));
     if (sp && sp !== t && sp.cBonus > 0) { dmg += sp.cBonus; sp.cBonus = 0; }      // 반격(전사): 막아 둔 추가 피해
     if (sp && !basic && sp.ch.skDmg) dmg *= sp.ch.skDmg;      // 일격: 스킬 피해 +15%
@@ -921,6 +922,12 @@ class Game {
     return true;
   }
 
+  dashUndo(p) {      // 온라인: 내 화면에서는 이미 대시로 피했는데 그 사이(내 지연 시간 안)에 서버에서 맞은 경우, 맞은 걸 없던 일로 하고 대시
+    const R0 = p.rw; if (!R0 || !p.alive || !this.remote) return;
+    if (this.fightT - R0.t0 > Math.min(0.16, (p.lat || 0) + 0.04) || !(p.ch.dashN ? p.dashN > 0 : p.dashCd <= 0)) return;
+    p.rw = null; p.hp = R0.hp; p.shield = R0.shield; p.shieldT = R0.shieldT; p.stun = R0.stun; p.slowT = R0.slowT; p.slowMul = R0.slowMul; p.sil = R0.sil; p.kb = null; p.x = R0.x; p.y = R0.y;
+    this.ev.push({ k: 'text', x: p.x, y: p.y - 46, txt: '회피!', col: '#9fe8ff' });
+  }
   vulnOn(t) { return this.pools.some(z => z.kind === 'pool' && z.f.vuln && this.players[z.owner].team !== t.team && Math.hypot(z.x - t.x, z.y - t.y) <= z.r); }
   shieldFrag(t) {      // 파편: 방패가 깨지면 주변 10 피해
     const F = t.ch.shieldFrag; this.fx.push({ k: 'ring', x: t.x, y: t.y, r: F.r, life: 0.5, max: 0.5, col: '#7ee7ff' }); this.ev.push({ k: 'text', x: t.x, y: t.y - 58, txt: '방패 파편!', col: '#7ee7ff' });
@@ -1027,6 +1034,12 @@ class Game {
   }
   hitT(e, f) {      // 범위 판정. 온라인(서버)에서는 지연 때문에 화면과 서버 위치가 어긋나므로: 몸 판정을 줄이고, 현재 위치와 '조금 앞선 위치' 둘 다 범위 안일 때만 맞음
     if (!this.remote) return f(e.x, e.y, R);
+    const at = this._basic;
+    if (at) {      // 근접 평타: 공격한 사람 화면 기준(지연만큼 조금 전 위치도 인정) — 화면에서 닿았으면 맞음
+      if (f(e.x, e.y, R)) return true;
+      const back = Math.min(0.2, (at.lat || 0.06) + 0.06); for (const h of e.posH || []) if (this.fightT - h[0] <= back && f(h[1], h[2], R * 0.9)) return true;
+      return false;
+    }
     const pd = R * 0.6; return f(e.x, e.y, pd) && f(e.x + (e.vx || 0) * LAG, e.y + (e.vy || 0) * LAG, pd);
   }
   coneHit(p, range, arc, dmg, o, ang) {
@@ -1773,6 +1786,7 @@ class Game {
     }
   }
   stepFight(dt) {
+    if (this.remote) for (const p of this.players) { const H2 = p.posH || (p.posH = []); H2.push([this.fightT, p.x, p.y]); while (H2.length && this.fightT - H2[0][0] > 0.3) H2.shift(); }      // 최근 0.3초 위치(근접 평타 지연 보정)
     const P = this.players;
     if (!this.remote && !this.quad && !this.practice) this.ai(P[1], dt);
     if (this.auto0) this.ai(P[0], dt);
@@ -3836,7 +3850,7 @@ function banner(txt, sub, col, dy) {
 // ===== 온라인 대전 (room 기능) =====
 // 방장 기기가 게임을 계산하고(host), 상대 기기(guest)는 입력만 보내고 화면 상태를 받아 그립니다.
 // 상대 화면은 좌우를 뒤집어서, 항상 내가 왼쪽·조작 방향이 화면 그대로가 되게 합니다.
-const BUILD = 115;      // 새 버전을 올릴 때마다 1씩 올림. 두 사람의 버전이 다르면 대전을 막고 새로고침을 안내합니다.
+const BUILD = 116;      // 새 버전을 올릴 때마다 1씩 올림. 두 사람의 버전이 다르면 대전을 막고 새로고침을 안내합니다.
 { const vt = document.getElementById('verTag'); if (vt) vt.textContent = '버전 ' + BUILD; }
 const net = {
   role: 'none', room: null, m: null, code: '', started: false, offPeers: null, offLobby: null,
@@ -4256,7 +4270,7 @@ function guestFrame(now, dt) {
       const a0 = atkOf(vp0), dist0 = Math.hypot(e0.x - vp0.x, e0.y - vp0.y), inR = a0.type === 'melee' ? dist0 <= a0.range + R : (dist0 <= a0.range && g.clear(vp0.x, vp0.y, e0.x, e0.y));
       if (net.atkBuf > 0 || (hold && inR)) { predictAttack(); net.atkBuf = 0; }
     } }
-  const i = { mx: r2(net.mv[0]), my: r2(net.mv[1]), h: hold ? 1 : 0, q: net.q.slice(-8) }, key = JSON.stringify(i); i.sn = net.lastN;      // sn: 마지막으로 받은 상태 번호(서버가 느린 회선에는 덜 보내도록)
+  const i = { mx: r2(net.mv[0]), my: r2(net.mv[1]), h: hold ? 1 : 0, q: net.q.slice(-8) }, key = JSON.stringify(i); i.sn = net.lastN; i.rt = Math.round((net.rtt || 0.15) * 1000);      // rt: 내 왕복 지연(서버가 판정 보정에 씀)      // sn: 마지막으로 받은 상태 번호(서버가 느린 회선에는 덜 보내도록)
   if (net.m && (key !== net.lastIn || now - net.inT > 250) && now - net.inT >= 22) { net.inT = now; net.lastIn = key; if (isSA()) window.claude.sa.send({ t: 'in', i }); else net.m.presence({ i }).catch(() => {}); }
 }
 function opponentLeft() {
