@@ -826,7 +826,7 @@ class Game {
   pressSkill(i, ang, fr) { this.pressSkillP(0, i, ang, fr); }
   pressAttack(ang) { this.pressAttackP(0, ang); }
   // 플레이어 번호를 지정하는 입력 (온라인 대전에서 1번 입력용)
-  pressDashP(k, dx, dy) { if (this.ph === 'fight') { this.dashUndo(this.players[k]); const w = this.players[k].want; w.dash = 1; const l = Math.hypot(dx, dy); w.dd = l > 0.2 ? [dx / l, dy / l] : null; } }      // dx,dy: 누른 사람 화면에서 정한 대시 방향(서버가 늦게 받아도 같은 방향으로 감)
+  pressDashP(k, dx, dy) { if (this.ph === 'fight') { const w = this.players[k].want; w.dash = 1; const l = Math.hypot(dx, dy); w.dd = l > 0.2 ? [dx / l, dy / l] : null; } }      // dx,dy: 누른 사람 화면에서 정한 대시 방향(서버가 늦게 받아도 같은 방향으로 감)
   pressSkillP(k, i, ang, fr) { if (this.ph === 'fight' && i >= 0 && i < 4) { const w = this.players[k].want; w.sk[i] = 1; w.angs[i] = typeof ang === 'number' ? ang : null; w.dists[i] = typeof fr === 'number' ? fr : null; } }
   pressAttackP(k, ang) { if (this.ph === 'fight') { this.players[k].atkBuf = ATK_BUFFER; this.players[k].atkAng = typeof ang === 'number' ? ang : null; } }
 
@@ -923,7 +923,6 @@ class Game {
   dealDamage(src, t, dmg, o) {
     if (!t.alive || t.dashT > 0 || t.inv > 0) return false;
     if (t.cnt && src !== t) { this.blockedBy(t); return false; }      // 반격 중에는 어떤 공격(방향·거리 상관없이)도 막음
-    if (this.remote && t.lat > 0 && src !== t && (!t.rw || this.fightT - t.rw.t0 > 0.25)) t.rw = { t0: this.fightT, hp: t.hp, shield: t.shield, shieldT: t.shieldT, stun: t.stun, slowT: t.slowT, slowMul: t.slowMul, sil: t.sil, x: t.x, y: t.y };      // 대시 되돌리기용: 맞기 직전 상태
     const sp = src && src.ch ? src : null, basic = !!((o && o.basic) || (sp && this._basic === sp));
     if (sp && sp !== t && sp.cBonus > 0) { dmg += sp.cBonus; sp.cBonus = 0; }      // 반격(전사): 막아 둔 추가 피해
     if (sp && !basic && sp.ch.skDmg) dmg *= sp.ch.skDmg;      // 일격: 스킬 피해 +15%
@@ -944,12 +943,6 @@ class Game {
     return true;
   }
 
-  dashUndo(p) {      // 온라인: 내 화면에서는 이미 대시로 피했는데 그 사이(내 지연 시간 안)에 서버에서 맞은 경우, 맞은 걸 없던 일로 하고 대시
-    const R0 = p.rw; if (!R0 || !p.alive || !this.remote) return;
-    if (this.fightT - R0.t0 > Math.min(0.16, (p.lat || 0) + 0.04) || !(p.ch.dashN ? p.dashN > 0 : p.dashCd <= 0)) return;
-    p.rw = null; p.hp = R0.hp; p.shield = R0.shield; p.shieldT = R0.shieldT; p.stun = R0.stun; p.slowT = R0.slowT; p.slowMul = R0.slowMul; p.sil = R0.sil; p.kb = null; p.x = R0.x; p.y = R0.y;
-    this.ev.push({ k: 'text', x: p.x, y: p.y - 46, txt: '회피!', col: '#9fe8ff' });
-  }
   vulnOn(t) { return this.pools.some(z => z.kind === 'pool' && z.f.vuln && this.players[z.owner].team !== t.team && Math.hypot(z.x - t.x, z.y - t.y) <= z.r); }
   shieldFrag(t) {      // 파편: 방패가 깨지면 주변 10 피해
     const F = t.ch.shieldFrag; this.fx.push({ k: 'ring', x: t.x, y: t.y, r: F.r, life: 0.5, max: 0.5, col: '#7ee7ff' }); this.ev.push({ k: 'text', x: t.x, y: t.y - 58, txt: '방패 파편!', col: '#7ee7ff' });
