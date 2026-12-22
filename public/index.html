@@ -863,7 +863,7 @@ class Game {
     if (!D.ult && Math.max(this.score[0], this.score[1]) >= 2) return 'ult';
     return null;
   }
-  isAI(p) { return !this.remote && !this.practice && (this.surv || (p.idx === 1 && !this.quad) || (p.idx === 0 && this.auto0)); }
+  isAI(p) { return !this.remote && !this.practice && ((this.surv && !(this.human0 && p.idx === 0)) || (p.idx === 1 && !this.quad) || (p.idx === 0 && this.auto0)); }
   beginAug(k) {
     this.ph = 'aug'; this.augK = k; this.timer = this.augLim || 0;
     this.bullets = []; this.zones = []; this.pools = []; this.minions = []; this.pw = []; this.rebuildWalls(); this.tq = [];
@@ -1596,7 +1596,10 @@ class Game {
     }
     if (p.shieldT > 0) { p.shieldT -= dt; if (p.shieldT <= 0) p.shield = 0; }
     const lock = this.stepUlt(p, dt);
-    if (p.alive && !p.charge) {      // 조준: 가까운 적 또는 적 소환물(구슬·용) 중 가장 가까운 쪽 (소환물도 적 한 명처럼 취급)
+    if (p.alive && !p.charge && this.surv) {      // 서바이벌: 가장 가까운 사람·몬스터·보스
+      let bd = 1e9, tg = null; for (const q of this.foes(p)) if (q.alive) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; tg = q; } }
+      if (tg) p.aim = Math.atan2(tg.y - p.y, tg.x - p.x);
+    } else if (p.alive && !p.charge) {      // 조준: 가까운 적 또는 적 소환물(구슬·용) 중 가장 가까운 쪽 (소환물도 적 한 명처럼 취급)
       let tx = e.stl > 0 ? e.seenX : e.x, ty = e.stl > 0 ? e.seenY : e.y, bd = Math.hypot(tx - p.x, ty - p.y);
       for (const m of this.minions) if (m.hp > 0 && this.players[m.owner].team !== p.team) { const d = Math.hypot(m.x - p.x, m.y - p.y); if (d < bd) { bd = d; tx = m.x; ty = m.y; } }
       p.aim = Math.atan2(ty - p.y, tx - p.x);
@@ -2009,7 +2012,7 @@ class Game {
     const info = augInfo(id); this.ev.push({ k: 'text', x: p.x, y: p.y - 64, txt: '✨ ' + ((info && info.name) || id), col: '#ffd24a' });
   }
   stepSurvBots(dt) {      // 사람 자리도 컴퓨터: 구역·보스·위험 피하기·정수·구슬·몬스터 사냥은 여기서, 나머지 싸움은 엔진 AI가 함
-    for (const p of this.players) { if (!p.alive) continue; if (!this.survOverride(p, dt)) this.ai(p, dt); }
+    for (const p of this.players) { if (!p.alive || (this.human0 && p.idx === 0)) continue; if (!this.survOverride(p, dt)) this.ai(p, dt); }      // human0: 0번은 사람이 직접 조작
   }
   survOverride(p, dt) {      // 생존 우선: 구역 > 위험 피하기 > 쫓아오는 몬스터 받아치기(체력 낮으면 도망) > 보스 거리·후반 보스 사냥 > 정수·구슬 > 사람 피하기 > 몬스터 사냥 > 떠돌기
     const Z = this.zone, f = p.hp / p.maxHp, D = v => Math.hypot(v.x - p.x, v.y - p.y);
@@ -2504,12 +2507,12 @@ function openVs() {
   $('menu').hidden = true; $('vs').hidden = false;
 }
 $('btnStart').onclick = openVs;
-function survStart() {      // 서바이벌: 내 캐릭터 + 무작위 7명, 전원 컴퓨터. 8명 중 마지막까지 살아남으면 승리
+function survStart() {      // 서바이벌: 내 캐릭터(직접 조작) + 무작위 7명(컴퓨터). 8명 중 마지막까지 살아남으면 승리
   if (typeof net !== 'undefined' && net.role !== 'none') netLeave();
   if (isLocked(selKey)) return;
   resolveMy();
   const rest = rndPick(CHAR_ORDER.filter(c => c !== myChar), 7);
-  game = new Game(null, null, diffKey, 'basic', [myChar, ...rest]); game.augOn = false; scene = 'play'; lastPh = ''; floats = []; parts = [];
+  game = new Game(null, null, diffKey, 'basic', [myChar, ...rest]); game.augOn = false; game.human0 = true; scene = 'play'; lastPh = ''; floats = []; parts = [];
   setupButtons(); resetTouch(); setEndMode();
   $('menu').hidden = true; $('vs').hidden = true; $('end').hidden = true;
 }
