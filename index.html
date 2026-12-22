@@ -235,7 +235,7 @@
         <button type="button" id="btnSet">설정</button>
       </div>
       <div id="menuMain"><div class="chars" id="chars"></div><div class="info" id="info"></div></div>
-      <div class="row"><button class="btn" id="btnStart">컴퓨터 대전</button><button class="btn blue" id="btnOnline">🌐 온라인 대전</button><button class="btn ghost" id="btnRand">🎲 랜덤</button></div>
+      <div class="row"><button class="btn" id="btnStart">컴퓨터 대전</button><button class="btn" id="btnSurv">⚔ 서바이벌</button><button class="btn blue" id="btnOnline">🌐 온라인 대전</button><button class="btn ghost" id="btnRand">🎲 랜덤</button></div>
       <div class="note" id="verTag" style="font-size:11px;opacity:.7"></div>
       <div id="portraitHint">화면을 가로로 돌리면 더 넓게 플레이할 수 있어요</div>
       <div id="noticeOv" hidden><div class="nbox"><div class="nh">📢 업데이트 안내 <small>v113</small></div><ul><li><b>✨ 증강 추가</b></li><li><b>🛠️ 이미지 2개로 보이는 문제 개선</b></li></ul><button type="button" class="btn" id="btnNoticeOk">확인</button></div></div>
@@ -404,6 +404,8 @@ const pickMap = () => MAP_ORDER[Math.floor(Math.random() * MAP_ORDER.length)];
 let WALLS = MAPS.basic.walls;      // 지금 계산 중인 게임의 벽 (Game.update가 시작할 때 자기 맵으로 바꿈)
 const SPAWN = [{ x: 90, y: 270 }, { x: 870, y: 270 }];
 const SPAWN4 = [{ x: 90, y: 180 }, { x: 90, y: 360 }, { x: 870, y: 180 }, { x: 870, y: 360 }];      // 2대2: 0·1번 왼쪽 팀, 2·3번 오른쪽 팀
+const SURV_SIZE = 2300, SURV_C = SURV_SIZE / 2, SURV_R = 850;      // 서바이벌 맵: 한 변 2300 (원형 구역은 2단계에서)
+const SPAWN8 = Array.from({ length: 8 }, (_, i) => ({ x: SURV_C + SURV_R * Math.cos(i * Math.PI / 4), y: SURV_C + SURV_R * Math.sin(i * Math.PI / 4) }));      // 8명: 원형으로 둘러싸기
 
 // ─────────────────────────────────────────────────────────────
 // 캐릭터 정의. 체력/속도/기본공격/스킬은 이 표만 고치면 돼요. (전사는 확정값, 나머지는 임시값)
@@ -763,11 +765,16 @@ function mkPlayer(idx, charId) {
 
 class Game {
   constructor(myChar, aiChar, diffKey, mapId, chars) {
-    this.diff = DIFFS[diffKey] || DIFFS.normal; this.setMap(mapId);
+    this.diff = DIFFS[diffKey] || DIFFS.normal;
+    this.surv = !!(chars && chars.length === 8);      // 서바이벌: 8명 각자 한 팀, 전원 컴퓨터, 마지막 생존자가 승리
+    setWorld(this.surv ? SURV_SIZE : 960, this.surv ? SURV_SIZE : 540);
+    this.setMap(mapId);
+    if (this.surv) { this.baseWalls = []; this.walls = []; WALLS = []; }      // 임시: 서바이벌 맵 벽은 4단계에서 편집기 맵으로 교체
     this.quad = !!(chars && chars.length === 4);      // 2대2: chars = 4명의 캐릭터(0·1번이 한 팀, 2·3번이 다른 팀)
-    this.players = this.quad ? chars.map((c, i) => { const p = mkPlayer(i, c); p.team = i < 2 ? 0 : 1; return p; }) : [mkPlayer(0, myChar), mkPlayer(1, aiChar)];
+    this.players = this.surv ? chars.map((c, i) => { const p = mkPlayer(i, c); p.team = i; return p; })
+      : this.quad ? chars.map((c, i) => { const p = mkPlayer(i, c); p.team = i < 2 ? 0 : 1; return p; }) : [mkPlayer(0, myChar), mkPlayer(1, aiChar)];
     this.practice = false;    // true면 연습 모드: 1번은 가만히 서 있는 체력 무한 인형, 시간 제한·라운드 종료 없음
-    this.auto0 = false;       // true면 0번(사람 자리)도 AI가 조작 (테스트용)
+    this.auto0 = this.surv;   // true면 0번(사람 자리)도 AI가 조작 (테스트용, 서바이벌은 전원 AI)
     this.remote = false;      // true면 1번도 사람(온라인 상대)이 조작: AI를 쓰지 않음
     this.ev = []; this.fx = []; this.bullets = []; this.zones = []; this.pools = []; this.minions = []; this.mid = 0;
     this.startMatch();
@@ -789,7 +796,8 @@ class Game {
   }
   startRound() {
     for (const p of this.players) {
-      const sp0 = (this.quad ? SPAWN4 : SPAWN)[p.idx]; p.x = sp0.x; p.y = sp0.y; p.vx = p.vy = 0; p.aim = p.team === 0 ? 0 : Math.PI;
+      const sp0 = (this.surv ? SPAWN8 : this.quad ? SPAWN4 : SPAWN)[p.idx]; p.x = sp0.x; p.y = sp0.y; p.vx = p.vy = 0; p.aim = p.team === 0 ? 0 : Math.PI;
+      p.place = null;
       p.carryHp = p.ch.carryHp ? p.shoutHp : 0; p.shoutHp = 0;      // 굳은 의지: 지난 라운드 함성으로 늘어난 최대 체력 유지
       p.maxHp = p.ch.hp + p.carryHp; p.hp = p.maxHp; p.alive = true; p.atkCd = 0.5;      // 함성 등으로 늘어난 최대 체력은 라운드가 끝나면 초기화
       p.atkBuf = 0; p.skCd = [0, 0, 0]; p.dashCd = 0; p.dashT = 0; p.inv = 0; p.stun = 0; p.dashN = p.ch.dashN || 0; p.stl = 0; p.stlI = -1; p.emp = false; p.cnt = null; p.taken = 0; p.rage = false; p.seenX = p.x; p.seenY = p.y;
@@ -844,7 +852,7 @@ class Game {
     if (!D.ult && Math.max(this.score[0], this.score[1]) >= 2) return 'ult';
     return null;
   }
-  isAI(p) { return !this.remote && !this.practice && ((p.idx === 1 && !this.quad) || (p.idx === 0 && this.auto0)); }
+  isAI(p) { return !this.remote && !this.practice && (this.surv || (p.idx === 1 && !this.quad) || (p.idx === 0 && this.auto0)); }
   beginAug(k) {
     this.ph = 'aug'; this.augK = k; this.timer = this.augLim || 0;
     this.bullets = []; this.zones = []; this.pools = []; this.minions = []; this.pw = []; this.rebuildWalls(); this.tq = [];
@@ -1789,8 +1797,8 @@ class Game {
   stepFight(dt) {
     if (this.remote) for (const p of this.players) { const H2 = p.posH || (p.posH = []); H2.push([this.fightT, p.x, p.y]); while (H2.length && this.fightT - H2[0][0] > 0.3) H2.shift(); }      // 최근 0.3초 위치(근접 평타 지연 보정)
     const P = this.players;
-    if (!this.remote && !this.quad && !this.practice) this.ai(P[1], dt);
-    if (this.auto0) this.ai(P[0], dt);
+    if (this.surv) { for (const p of P) if (p.alive) this.ai(p, dt); }
+    else { if (!this.remote && !this.quad && !this.practice) this.ai(P[1], dt); if (this.auto0) this.ai(P[0], dt); }
     this.stepTq(dt); this.stepZones(dt); this.stepPools(dt); this.stepMapFx(dt);
     this.stepPWalls(dt);
     for (const p of P) this.stepPlayer(p, dt);
@@ -1802,6 +1810,17 @@ class Game {
     this.stepBullets(dt);
     for (const p of P) if (p.hp <= 0 && p.alive && p.ch.revive && !p.revUsed) this.revive(p);      // 부활(천사 궁극기)
     for (const p of P) if (p.hp <= 0) p.alive = false;
+    if (this.surv) {      // 서바이벌: 쓰러진 순서대로 등수(남은 사람 수 + 1). 한 명만 남으면 끝
+      const left = P.filter(p => p.alive).length;
+      for (const p of P) if (!p.alive && p.place == null) p.place = left + 1;
+      if (left <= 1) {
+        const win = P.find(p => p.alive) || null;
+        if (win) win.place = 1;
+        this.matchWinner = win ? win.idx : -1; this.res = { w: this.matchWinner }; this.ph = 'over'; this.timer = 0;
+        this.pools = []; this.bullets = []; this.minions = [];
+      }
+      return;
+    }
     const a0 = P.some(p => p.team === 0 && p.alive), a1 = P.some(p => p.team === 1 && p.alive);      // 한 팀이 모두 쓰러지면 라운드 종료
     if (!a0 || !a1) {
       let w = -1; if (a0 && !a1) w = 0; else if (a1 && !a0) w = 1;
@@ -2214,9 +2233,20 @@ function openVs() {
   $('menu').hidden = true; $('vs').hidden = false;
 }
 $('btnStart').onclick = openVs;
+function survStart() {      // 서바이벌: 내 캐릭터 + 무작위 7명, 전원 컴퓨터. 8명 중 마지막까지 살아남으면 승리
+  if (typeof net !== 'undefined' && net.role !== 'none') netLeave();
+  if (isLocked(selKey)) return;
+  resolveMy();
+  const rest = rndPick(CHAR_ORDER.filter(c => c !== myChar), 7);
+  game = new Game(null, null, diffKey, 'basic', [myChar, ...rest]); game.augOn = false; scene = 'play'; lastPh = ''; floats = []; parts = [];
+  setupButtons(); resetTouch(); setEndMode();
+  $('menu').hidden = true; $('vs').hidden = true; $('end').hidden = true;
+}
+$('btnSurv').onclick = survStart;
 $('btnVsGo').onclick = startGame;
 $('btnVsBack').onclick = () => { $('vs').hidden = true; $('menu').hidden = false; };
 function rematch(rand) {
+  if (game && game.surv) { survStart(); return; }      // 서바이벌은 매번 새로 시작 (상대는 다시 무작위)
   if (net.role === 'host') { net.hostRm = true; $('btnAgain').textContent = '상대 대기 중…'; $('btnAgainR').hidden = true; if (net.guestRm) hostRematch(); return; }
   if (net.role === 'guest') {
     if (net.rmSent) return; net.rmSent = true;
@@ -3326,11 +3356,20 @@ function syncUI(now) {
     if (game.ph === 'fight') fightStartAt = now;
     if (game.ph === 'over') {
       const won = game.matchWinner === 0;
+      if (game.surv) {      // 서바이벌 결과: 내 등수와 우승자
+        const pl = game.players[0].place || game.players.length, first = pl === 1, wn = game.matchWinner >= 0 ? game.players[game.matchWinner] : null;
+        $('endTitle').textContent = first ? '🏆 생존 1위!' : pl + '위 탈락';
+        $('endTitle').style.color = first ? '#ffd24a' : '#ff7a88';
+        $('endSc').textContent = '8명 중 ' + pl + '위 · 우승: ' + (wn ? wn.ch.name : '없음');
+        if (!net.ended) { net.rmSent = false; endBtns(); }
+        $('end').hidden = false;
+      } else {
       $('endTitle').textContent = won ? '🏆 승리!' : '💀 패배';
       $('endTitle').style.color = won ? '#ffd24a' : '#ff7a88';
       $('endSc').textContent = (game.players.length === 4 ? '우리 팀  ' : '나  ') + game.score[0] + ' : ' + game.score[1] + '  ' + (game.players.length === 4 ? '상대 팀' : net.role === 'none' ? 'AI' : '상대');
       if (!net.ended) { net.rmSent = false; endBtns(); }
       $('end').hidden = false;
+      }
     } else $('end').hidden = true;
     lastPh = game.ph;
   }
@@ -3384,7 +3423,7 @@ function drawEssence(mp) {      // 지옥: 가운데 정수(나와 있으면 구
 }
 let CAM = { x: 0, y: 0 };      // 카메라 위치(월드 좌표). 맵이 화면(CW×보이는 높이)보다 작으면 항상 0
 function updateCam() {
-  const VH = CH - OY, me = game && game.players && game.players[0];
+  const VH = CH - OY, me = game && game.players && (game.players[0].alive ? game.players[0] : game.players.find(p => p.alive) || game.players[0]);      // 0번이 쓰러지면 살아 있는 사람을 따라감
   if (!me) { CAM.x = 0; CAM.y = 0; return; }
   CAM.x = Math.max(0, Math.min(W - CW, me.x - CW / 2));
   CAM.y = Math.max(0, Math.min(H - VH, me.y - VH / 2));
@@ -3396,7 +3435,7 @@ function drawArena() {
   for (let x = 0; x <= W; x += 40) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
   for (let y = 0; y <= H; y += 40) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
   ctx.stroke();
-  ctx.strokeStyle = '#26304a'; ctx.setLineDash([8, 8]); ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke(); ctx.setLineDash([]);
+  if (!(game && game.surv)) { ctx.strokeStyle = '#26304a'; ctx.setLineDash([8, 8]); ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke(); ctx.setLineDash([]); }      // 가운데 점선은 1대1·2대2 전용
   for (const w of WALLS) {
     if (w.own != null) {      // 소환사의 벽: 노란 반투명 (사라지기 직전엔 깜빡임)
       const mineW = game.players[w.own] && game.players[w.own].team === game.players[0].team;      // 나·우리 팀 벽은 파랑, 상대 벽은 빨강 (점선 테두리)
@@ -3851,8 +3890,8 @@ function drawHUD(now) {
 function banner(txt, sub, col, dy) {
   const y0 = H / 2 - 10 + (dy || 0);
   ctx.textAlign = 'center'; ctx.lineWidth = 6; ctx.strokeStyle = '#000b';
-  ctx.font = '72px "Black Han Sans", ' + FONT; ctx.strokeText(txt, W / 2, y0); ctx.fillStyle = col || '#fff'; ctx.fillText(txt, W / 2, y0);
-  if (sub) { ctx.font = 'bold 20px ' + FONT; ctx.lineWidth = 4; ctx.strokeText(sub, W / 2, y0 + 38); ctx.fillStyle = '#cfd8ea'; ctx.fillText(sub, W / 2, y0 + 38); }
+  ctx.font = '72px "Black Han Sans", ' + FONT; ctx.strokeText(txt, CW / 2, y0); ctx.fillStyle = col || '#fff'; ctx.fillText(txt, CW / 2, y0);
+  if (sub) { ctx.font = 'bold 20px ' + FONT; ctx.lineWidth = 4; ctx.strokeText(sub, CW / 2, y0 + 38); ctx.fillStyle = '#cfd8ea'; ctx.fillText(sub, CW / 2, y0 + 38); }
 }
 
 // ===== 온라인 대전 (room 기능) =====
@@ -4337,16 +4376,16 @@ function frame(now) {
   if (game.players.length === 4 && game.ph === 'fight' && !game.players[0].alive) {      // 2대2: 쓰러지면 남은 사람들의 싸움을 지켜봄
     const al = game.players.filter(p => p.team === game.players[0].team && p.alive).length;
     ctx.save(); ctx.font = 'bold 20px ' + FONT; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#000'; const tx = '👀 관전 중 · ' + (al ? '아군이 아직 싸우는 중!' : '결과를 기다리는 중');
-    ctx.strokeText(tx, W / 2, H - 22); ctx.fillStyle = '#e8edf7'; ctx.fillText(tx, W / 2, H - 22); ctx.restore();
+    ctx.strokeText(tx, CW / 2, CH - OY - 22); ctx.fillStyle = '#e8edf7'; ctx.fillText(tx, CW / 2, CH - OY - 22); ctx.restore();
   }
   { const na = performance.now() - notice.t; if (notice.txt && na < 1800) {      // 화면 위 안내 문구
       ctx.save(); ctx.globalAlpha = Math.min(1, (1800 - na) / 400); ctx.font = 'bold 22px ' + FONT; const tw = ctx.measureText(notice.txt).width + 36;
-      ctx.fillStyle = '#1a0d10ee'; ctx.strokeStyle = '#ff8a8a'; ctx.lineWidth = 2; rr(W / 2 - tw / 2, 24, tw, 42, 21); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#ffd6d6'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(notice.txt, W / 2, 46); ctx.restore(); } }
+      ctx.fillStyle = '#1a0d10ee'; ctx.strokeStyle = '#ff8a8a'; ctx.lineWidth = 2; rr(CW / 2 - tw / 2, 24, tw, 42, 21); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffd6d6'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(notice.txt, CW / 2, 46); ctx.restore(); } }
   if (game.ph === 'count') {
     const mp = game.map || MAPS.basic; ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#000c';
-    ctx.font = 'bold 30px ' + FONT; ctx.lineWidth = 6; ctx.strokeText(mp.icon + ' ' + mp.name + ' 맵', W / 2, 112); ctx.fillStyle = '#ffd24a'; ctx.fillText(mp.icon + ' ' + mp.name + ' 맵', W / 2, 112);
-    ctx.font = 'bold 19px ' + FONT; ctx.lineWidth = 4; mp.fx.split(' · ').forEach((ln, i) => { ctx.strokeText(ln, W / 2, 146 + i * 26); ctx.fillStyle = '#e8eefc'; ctx.fillText(ln, W / 2, 146 + i * 26); });
+    ctx.font = 'bold 30px ' + FONT; ctx.lineWidth = 6; ctx.strokeText(mp.icon + ' ' + mp.name + ' 맵', CW / 2, 112); ctx.fillStyle = '#ffd24a'; ctx.fillText(mp.icon + ' ' + mp.name + ' 맵', CW / 2, 112);
+    ctx.font = 'bold 19px ' + FONT; ctx.lineWidth = 4; mp.fx.split(' · ').forEach((ln, i) => { ctx.strokeText(ln, CW / 2, 146 + i * 26); ctx.fillStyle = '#e8eefc'; ctx.fillText(ln, CW / 2, 146 + i * 26); });
     banner(String(Math.max(1, Math.ceil(game.timer))), '라운드 ' + game.round + ' 준비!', '#fff');
   }
   else if (game.ph === 'fight' && now - fightStartAt < 900) banner('FIGHT!', '', '#ffd24a');
@@ -4358,7 +4397,7 @@ function frame(now) {
   }
   if (otAt && now - otAt < 2000) {      // 서든데스 시작: 화면 위쪽에 큰 문구
     const el = now - otAt; ctx.save(); ctx.globalAlpha = Math.min(1, (2000 - el) / 500) * Math.min(1, el / 120 + 0.3);
-    const sc = 1 + Math.max(0, 0.35 - el / 800); ctx.translate(W / 2, H / 3); ctx.scale(sc, sc); ctx.translate(-W / 2, -H / 3);
+    const sc = 1 + Math.max(0, 0.35 - el / 800); ctx.translate(CW / 2, (CH - OY) / 3); ctx.scale(sc, sc); ctx.translate(-CW / 2, -(CH - OY) / 3);
     banner('서든데스!', '모든 피해 2배', '#ff5d6c', H / 3 - H / 2 + 10); ctx.restore();
   }
   ctx.restore();

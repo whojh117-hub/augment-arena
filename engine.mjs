@@ -27,6 +27,8 @@ const pickMap = () => MAP_ORDER[Math.floor(Math.random() * MAP_ORDER.length)];
 let WALLS = MAPS.basic.walls;      // 지금 계산 중인 게임의 벽 (Game.update가 시작할 때 자기 맵으로 바꿈)
 const SPAWN = [{ x: 90, y: 270 }, { x: 870, y: 270 }];
 const SPAWN4 = [{ x: 90, y: 180 }, { x: 90, y: 360 }, { x: 870, y: 180 }, { x: 870, y: 360 }];      // 2대2: 0·1번 왼쪽 팀, 2·3번 오른쪽 팀
+const SURV_SIZE = 2300, SURV_C = SURV_SIZE / 2, SURV_R = 850;      // 서바이벌 맵: 한 변 2300 (원형 구역은 2단계에서)
+const SPAWN8 = Array.from({ length: 8 }, (_, i) => ({ x: SURV_C + SURV_R * Math.cos(i * Math.PI / 4), y: SURV_C + SURV_R * Math.sin(i * Math.PI / 4) }));      // 8명: 원형으로 둘러싸기
 
 // ─────────────────────────────────────────────────────────────
 // 캐릭터 정의. 체력/속도/기본공격/스킬은 이 표만 고치면 돼요. (전사는 확정값, 나머지는 임시값)
@@ -386,11 +388,16 @@ function mkPlayer(idx, charId) {
 
 class Game {
   constructor(myChar, aiChar, diffKey, mapId, chars) {
-    this.diff = DIFFS[diffKey] || DIFFS.normal; this.setMap(mapId);
+    this.diff = DIFFS[diffKey] || DIFFS.normal;
+    this.surv = !!(chars && chars.length === 8);      // 서바이벌: 8명 각자 한 팀, 전원 컴퓨터, 마지막 생존자가 승리
+    setWorld(this.surv ? SURV_SIZE : 960, this.surv ? SURV_SIZE : 540);
+    this.setMap(mapId);
+    if (this.surv) { this.baseWalls = []; this.walls = []; WALLS = []; }      // 임시: 서바이벌 맵 벽은 4단계에서 편집기 맵으로 교체
     this.quad = !!(chars && chars.length === 4);      // 2대2: chars = 4명의 캐릭터(0·1번이 한 팀, 2·3번이 다른 팀)
-    this.players = this.quad ? chars.map((c, i) => { const p = mkPlayer(i, c); p.team = i < 2 ? 0 : 1; return p; }) : [mkPlayer(0, myChar), mkPlayer(1, aiChar)];
+    this.players = this.surv ? chars.map((c, i) => { const p = mkPlayer(i, c); p.team = i; return p; })
+      : this.quad ? chars.map((c, i) => { const p = mkPlayer(i, c); p.team = i < 2 ? 0 : 1; return p; }) : [mkPlayer(0, myChar), mkPlayer(1, aiChar)];
     this.practice = false;    // true면 연습 모드: 1번은 가만히 서 있는 체력 무한 인형, 시간 제한·라운드 종료 없음
-    this.auto0 = false;       // true면 0번(사람 자리)도 AI가 조작 (테스트용)
+    this.auto0 = this.surv;   // true면 0번(사람 자리)도 AI가 조작 (테스트용, 서바이벌은 전원 AI)
     this.remote = false;      // true면 1번도 사람(온라인 상대)이 조작: AI를 쓰지 않음
     this.ev = []; this.fx = []; this.bullets = []; this.zones = []; this.pools = []; this.minions = []; this.mid = 0;
     this.startMatch();
@@ -412,7 +419,8 @@ class Game {
   }
   startRound() {
     for (const p of this.players) {
-      const sp0 = (this.quad ? SPAWN4 : SPAWN)[p.idx]; p.x = sp0.x; p.y = sp0.y; p.vx = p.vy = 0; p.aim = p.team === 0 ? 0 : Math.PI;
+      const sp0 = (this.surv ? SPAWN8 : this.quad ? SPAWN4 : SPAWN)[p.idx]; p.x = sp0.x; p.y = sp0.y; p.vx = p.vy = 0; p.aim = p.team === 0 ? 0 : Math.PI;
+      p.place = null;
       p.carryHp = p.ch.carryHp ? p.shoutHp : 0; p.shoutHp = 0;      // 굳은 의지: 지난 라운드 함성으로 늘어난 최대 체력 유지
       p.maxHp = p.ch.hp + p.carryHp; p.hp = p.maxHp; p.alive = true; p.atkCd = 0.5;      // 함성 등으로 늘어난 최대 체력은 라운드가 끝나면 초기화
       p.atkBuf = 0; p.skCd = [0, 0, 0]; p.dashCd = 0; p.dashT = 0; p.inv = 0; p.stun = 0; p.dashN = p.ch.dashN || 0; p.stl = 0; p.stlI = -1; p.emp = false; p.cnt = null; p.taken = 0; p.rage = false; p.seenX = p.x; p.seenY = p.y;
@@ -467,7 +475,7 @@ class Game {
     if (!D.ult && Math.max(this.score[0], this.score[1]) >= 2) return 'ult';
     return null;
   }
-  isAI(p) { return !this.remote && !this.practice && ((p.idx === 1 && !this.quad) || (p.idx === 0 && this.auto0)); }
+  isAI(p) { return !this.remote && !this.practice && (this.surv || (p.idx === 1 && !this.quad) || (p.idx === 0 && this.auto0)); }
   beginAug(k) {
     this.ph = 'aug'; this.augK = k; this.timer = this.augLim || 0;
     this.bullets = []; this.zones = []; this.pools = []; this.minions = []; this.pw = []; this.rebuildWalls(); this.tq = [];
@@ -1412,8 +1420,8 @@ class Game {
   stepFight(dt) {
     if (this.remote) for (const p of this.players) { const H2 = p.posH || (p.posH = []); H2.push([this.fightT, p.x, p.y]); while (H2.length && this.fightT - H2[0][0] > 0.3) H2.shift(); }      // 최근 0.3초 위치(근접 평타 지연 보정)
     const P = this.players;
-    if (!this.remote && !this.quad && !this.practice) this.ai(P[1], dt);
-    if (this.auto0) this.ai(P[0], dt);
+    if (this.surv) { for (const p of P) if (p.alive) this.ai(p, dt); }
+    else { if (!this.remote && !this.quad && !this.practice) this.ai(P[1], dt); if (this.auto0) this.ai(P[0], dt); }
     this.stepTq(dt); this.stepZones(dt); this.stepPools(dt); this.stepMapFx(dt);
     this.stepPWalls(dt);
     for (const p of P) this.stepPlayer(p, dt);
@@ -1425,6 +1433,17 @@ class Game {
     this.stepBullets(dt);
     for (const p of P) if (p.hp <= 0 && p.alive && p.ch.revive && !p.revUsed) this.revive(p);      // 부활(천사 궁극기)
     for (const p of P) if (p.hp <= 0) p.alive = false;
+    if (this.surv) {      // 서바이벌: 쓰러진 순서대로 등수(남은 사람 수 + 1). 한 명만 남으면 끝
+      const left = P.filter(p => p.alive).length;
+      for (const p of P) if (!p.alive && p.place == null) p.place = left + 1;
+      if (left <= 1) {
+        const win = P.find(p => p.alive) || null;
+        if (win) win.place = 1;
+        this.matchWinner = win ? win.idx : -1; this.res = { w: this.matchWinner }; this.ph = 'over'; this.timer = 0;
+        this.pools = []; this.bullets = []; this.minions = [];
+      }
+      return;
+    }
     const a0 = P.some(p => p.team === 0 && p.alive), a1 = P.some(p => p.team === 1 && p.alive);      // 한 팀이 모두 쓰러지면 라운드 종료
     if (!a0 || !a1) {
       let w = -1; if (a0 && !a1) w = 0; else if (a1 && !a0) w = 1;
