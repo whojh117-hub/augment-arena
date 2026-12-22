@@ -29,6 +29,16 @@ const SPAWN = [{ x: 90, y: 270 }, { x: 870, y: 270 }];
 const SPAWN4 = [{ x: 90, y: 180 }, { x: 90, y: 360 }, { x: 870, y: 180 }, { x: 870, y: 360 }];      // 2대2: 0·1번 왼쪽 팀, 2·3번 오른쪽 팀
 const SURV_SIZE = 2300, SURV_C = SURV_SIZE / 2, SURV_R = 850;      // 서바이벌 맵: 한 변 2300 (원형 구역은 2단계에서)
 const SPAWN8 = Array.from({ length: 8 }, (_, i) => ({ x: SURV_C + SURV_R * Math.cos(i * Math.PI / 4), y: SURV_C + SURV_R * Math.sin(i * Math.PI / 4) }));      // 8명: 원형으로 둘러싸기
+// 서바이벌 몬스터·보스·구역 (미리보기 값 그대로, 좌표는 2300 맵 기준으로 옮김)
+const SV_TAU = Math.PI * 2, SV_EO = t => 1 - (1 - t) ** 3;
+const SV_ZS = [[40, 950], [60, 770], [80, 600], [100, 440], [120, 290], [140, 120]];      // 안전 구역 축소: [시작 시각, 반지름], 20초마다 (보스가 살아 있는 동안 멈춤)
+const SV_BOSS_T = 100;      // 보스 등장 1분 40초
+const SV_STAT = { slime: { hp: 200, r: 26, le: 240, respawn: 30 }, flower: { hp: 160, r: 26, le: 220, respawn: 40 }, golem: { hp: 320, r: 38, le: 280, respawn: 60 }, boss: { hp: 600, r: 66, le: 1e9, respawn: 0 } };      // le: 자리에서 이만큼까지만 쫓아옴
+const SV_MONS = [
+  ...[[790, 1070], [1490, 1070], [910, 1530], [1390, 1530], [490, 970], [1810, 970], [1290, 810], [950, 370], [1350, 1930], [270, 1370]].map(p => ({ k: 'slime', x: p[0], y: p[1] })),
+  ...[[670, 1250], [1630, 1250], [570, 510], [1730, 1790]].map(p => ({ k: 'flower', x: p[0], y: p[1] })),
+  ...[[750, 1590], [1550, 710], [1150, 130], [1150, 2170]].map(p => ({ k: 'golem', x: p[0], y: p[1] }))];
+const SV_ESS0 = [{ x: 890, y: 1310 }, { x: 1370, y: 930 }];      // 시작할 때 있는 정수 2개
 
 // ─────────────────────────────────────────────────────────────
 // 캐릭터 정의. 체력/속도/기본공격/스킬은 이 표만 고치면 돼요. (전사는 확정값, 나머지는 임시값)
@@ -292,7 +302,7 @@ const ultSegs = u => (u && u.need ? (u.need.n || 0) + (u.need.t ? 1 : 0) : 0);  
 const cloneCh = id => JSON.parse(JSON.stringify(CHARS[id]));
 // 고른 증강을 캐릭터 정의(플레이어별 복사본)에 적용
 function augChar(p) {
-  const id = p.ch.id, ch = cloneCh(id), A = p.aug || {}, S = ch.skills, has = k => A.stat === k || A.skill === k;
+  const id = p.ch.id, ch = cloneCh(id), A = p.aug || {}, S = ch.skills, has = k => A.stat === k || A.skill === k || (p.augExtra || []).includes(k);      // augExtra: 서바이벌에서 구슬로 여러 개 쌓은 스탯 증강
   if (has('bulk')) ch.hp += 25;
   if (has('swift')) ch.speed = Math.round(ch.speed * 1.1);
   if (has('power')) ch.atk.dmg = Math.round(ch.atk.dmg * (ch.atk.type === 'melee' ? 1.2 : 1.15));
@@ -402,7 +412,7 @@ class Game {
     this.ev = []; this.fx = []; this.bullets = []; this.zones = []; this.pools = []; this.minions = []; this.mid = 0;
     this.startMatch();
   }
-  foes(p) { return this.players.filter(q => q.team !== p.team); }      // 상대 팀 사람들
+  foes(p) { const f = this.players.filter(q => q.team !== p.team); return this.surv ? f.concat(this.mons.filter(m => m.alive), this.boss && this.boss.alive ? [this.boss] : []) : f; }      // 상대 팀 사람들 (서바이벌은 살아 있는 몬스터·보스도 적)
   nearFoe(team, x, y) {      // (x,y)에서 가장 가까운 상대 팀 플레이어(살아 있는 사람 우선, 은신한 사람은 마지막으로 보인 자리 기준)
     let best = null, bd = 1e9;
     for (const q of this.players) { if (q.team === team) continue; const hid = q.stl > 0, d = Math.hypot((hid ? q.seenX : q.x) - x, (hid ? q.seenY : q.y) - y) + (q.alive ? 0 : 1e6); if (d < bd) { bd = d; best = q; } }
@@ -432,6 +442,7 @@ class Game {
     this.minions = []; this.pw = []; this.pools = []; this.rebuildWalls();
     this.bullets = []; this.fx = []; this.zones = []; this.fightT = 0; this.res = null; this.ph = 'count'; this.timer = COUNT_TIME;
     const m = this.map; this.bolts = []; this.boltT = m.bolt ? m.bolt.first : 0; this.heatT = m.heat ? m.heat.every : 0; this.ess = m.ess ? { up: false, t: m.ess.first } : null;
+    if (this.surv) this.survReset();
   }
   setMove(mx, my) { this.players[0].inp = { mx, my }; }
   pressDash() { this.pressDashP(0); }
@@ -539,7 +550,7 @@ class Game {
     const sp = src && src.ch ? src : null, basic = !!((o && o.basic) || (sp && this._basic === sp));
     if (sp && sp !== t && sp.cBonus > 0) { dmg += sp.cBonus; sp.cBonus = 0; }      // 반격(전사): 막아 둔 추가 피해
     if (sp && !basic && sp.ch.skDmg) dmg *= sp.ch.skDmg;      // 일격: 스킬 피해 +15%
-    let a = dmg * (this.fightT > OT_START ? OT_DMG_MUL : 1);   // 서든데스 규칙: 모든 데미지 2배
+    let a = dmg * (this.otOn() ? OT_DMG_MUL : 1);   // 서든데스 규칙: 모든 데미지 2배 (서바이벌은 없음)
     if (t.drT > 0) a *= 1 - t.dr;      // 받는 피해 감소 버프(전사의 함성)
     if (t.ch.dmgIn) a *= t.ch.dmgIn;      // 단단함
     if (this.vulnOn(t)) a *= 1.15;      // 위법: 법률 구역 안의 적은 받는 피해 +15%
@@ -547,10 +558,12 @@ class Game {
     if (t.ch.rageAt && !t.rage) { t.taken += a; if (t.taken >= t.ch.rageAt) { t.rage = true; t.taken = 0; this.ev.push({ k: 'text', x: t.x, y: t.y - 36, txt: '분노!', col: '#ffd24a' }); } }      // 탱커: 받은 피해(보호막이 막은 양 포함)가 쌓이면 분노
     if (t.shieldT > 0 && t.shield > 0) { const ab = Math.min(t.shield, a); t.shield -= ab; a -= ab; if (t.shield <= 0) { const si = t.ch.skills.findIndex(k => k.fx.some(f => f.t === 'shield')); if (si >= 0) t.skCd[si] = Math.max(0, t.skCd[si] - t.shieldT); t.shieldT = 0; if (t.ch.shieldFrag) this.shieldFrag(t); } }      // 방패가 깨지면 그때부터 쿨타임
     t.hp -= a;
+    if (sp && sp !== t) t.lastBy = sp;      // 마지막으로 때린 사람 (서바이벌 흡수용)
+    if (t.mon) this.monHit(t, src);      // 몬스터: 넉백·깜빡임·어그로
     if (sp && basic && sp.ch.vamp && sp !== t && a > 0) sp.hp = Math.min(sp.maxHp, sp.hp + a * sp.ch.vamp);      // 흡혈
     if (o && o.stun) { t.stun = Math.max(t.stun, o.stun); t.charge = null; t.cnt = null; }
     if (o && o.slowT) { t.slowT = Math.max(t.slowT, o.slowT); t.slowMul = o.slowMul != null ? o.slowMul : 0.5; }
-    this.ev.push({ k: 'hit', x: t.x, y: t.y - 8, d: Math.round(dmg * (this.fightT > OT_START ? OT_DMG_MUL : 1) * (t.drT > 0 ? 1 - t.dr : 1) * lawMul * (t.ch.dmgIn || 1) * (this.vulnOn(t) ? 1.15 : 1)), to: t.idx, au: o && o.au ? 1 : 0 });      // au: 증강 스킬·궁극기 피해(노란 숫자)
+    this.ev.push({ k: 'hit', x: t.x, y: t.y - 8, d: Math.round(dmg * (this.otOn() ? OT_DMG_MUL : 1) * (t.drT > 0 ? 1 - t.dr : 1) * lawMul * (t.ch.dmgIn || 1) * (this.vulnOn(t) ? 1.15 : 1)), to: t.idx, au: o && o.au ? 1 : 0 });      // au: 증강 스킬·궁극기 피해(노란 숫자)
     return true;
   }
 
@@ -1417,10 +1430,260 @@ class Game {
       }
     }
   }
+  // ── 서바이벌 (surv): 몬스터·보스·안전 구역·정수·구슬·흡수. 1대1·2대2 경로와 분리됨 ──
+  survReset() {      // 판 시작: 구역·몬스터·정수·구슬 초기화
+    const C = SURV_C;
+    this.zone = { x: C, y: C, r: C, from: C, to: C, st: -1, s: 0, zt: 0, dt: 0 };
+    this.mons = SV_MONS.map(m => this.mkMon(m.k, m.x, m.y));
+    this.boss = null; this.sOrb = []; this.sEss = SV_ESS0.map(e => ({ x: e.x, y: e.y, t: Math.random() * 3, drop: false, gone: false })); this.sEssT = 0;
+    this.sfx = []; this.sProj = []; this.sDanger = [];
+    for (const p of this.players) { p.sTch = 0; p.lastBy = null; p.sDead = false; p.augExtra = []; }
+  }
+  mkMon(k, x, y) { const D = SV_STAT[k]; return { mon: true, k, x, y, hx: x, hy: y, hp: D.hp, max: D.hp, r: D.r, alive: true, idx: -1, team: -1, ch: {}, aggro: null, cd: 1 + Math.random(), bcd: 0, st: null, t: 0, stun: 0, kb: null, fl: 0, respawn: -1, ph: Math.random() * 6, hand: 0, rk: null, busy: 0, kx: 0 }; }
+  otOn() { return !this.surv && this.fightT > OT_START; }      // 서든데스(피해 2배)는 서바이벌에 없음
+  monHit(m, src) {      // 몬스터가 맞았을 때: 깜빡임·넉백·사람을 어그로
+    m.fl = 0.13;
+    const kb = { slime: 22, golem: 10 }[m.k] || 0;
+    if (kb && src) { const dx = m.x - src.x, dy = m.y - src.y, l = Math.hypot(dx, dy) || 1; m.kb = { vx: dx / l * kb / 0.12, vy: dy / l * kb / 0.12, t: 0.12 }; }
+    if (src && !src.mon) m.aggro = src;
+  }
+  monTo(m, x, y) { const dx = x - SURV_C, dy = y - SURV_C, d = Math.hypot(dx, dy), lim = SURV_C - m.r; if (d > lim) { x = SURV_C + dx / d * lim; y = SURV_C + dy / d * lim; } m.x = x; m.y = y; }
+  monMove(m, dx, dy) { this.monTo(m, m.x + dx, m.y + dy); }
+  monHome(m, s) { const dx = m.hx - m.x, dy = m.hy - m.y, d = Math.hypot(dx, dy); if (d > 6) this.monMove(m, dx / d * s, dy / d * s); }
+  sfxAdd(d, draw, o) { this.sfx.push(Object.assign({ t: 0, d, draw }, o || {})); }      // 예고·이펙트 (draw(c, u), upd(u), end())
+  survZdps() { return 10 + 10 * Math.max(0, this.zone.st); }
+  stepZone(dt) {      // 보스가 살아 있는 동안은 멈춤. 구역 밖 플레이어는 초당 10 + 10n
+    const Z = this.zone, frz = this.boss && this.boss.alive;
+    if (!frz) Z.zt += dt;
+    if (!frz && Z.st + 1 < SV_ZS.length && Z.zt >= SV_ZS[Z.st + 1][0]) { Z.st++; Z.from = Z.r; Z.to = SV_ZS[Z.st][1]; Z.s = 0; this.ev.push({ k: 'text', x: SURV_C, y: SURV_C - 200, txt: '안전 구역이 줄어들어요!', col: '#ff8aa8' }); }
+    if (Z.st >= 0 && !frz) { Z.s = Math.min(1, Z.s + dt / 8); Z.r = Z.from + (Z.to - Z.from) * SV_EO(Z.s); }
+    Z.dt += dt;
+    if (Z.dt >= 1) { Z.dt -= 1; if (Z.st >= 0) for (const p of this.players) if (p.alive && Math.hypot(p.x - Z.x, p.y - Z.y) > Z.r) this.dealDamage(null, p, this.survZdps(), null); }
+  }
+  dropEss(x, y) { let X = x, Y = y; if (Math.hypot(X - SURV_C, Y - SURV_C) > SURV_C - 20) { X = (X + SURV_C) / 2; Y = (Y + SURV_C) / 2; } this.sEss.push({ x: X, y: Y, t: Math.random() * 3, drop: true, gone: false }); }
+  monDie(m) {      // 몬스터가 쓰러짐: 구슬 1개 + (포자꽃·골렘·슬라임 절반) 정수. 보스는 구역을 다시 줄여줌
+    m.alive = false; m.hp = 0; m.aggro = null; m.st = null; m.kb = null; m.respawn = SV_STAT[m.k].respawn;
+    const g = m.k === 'boss' ? 'ult' : m.k === 'golem' ? 'skill' : 'stat', a = Math.random() * SV_TAU;
+    this.sOrb.push({ x: m.x, y: m.y, vx: Math.cos(a) * 160, vy: Math.sin(a) * 160, g, t: 0 });
+    if (m.k === 'flower' || m.k === 'golem' || (m.k === 'slime' && Math.random() < 0.5)) this.dropEss(m.x - Math.cos(a) * 40, m.y - Math.sin(a) * 40);
+    this.sfxAdd(0.6, (c, u) => { c.save(); c.globalAlpha = 1 - u; c.strokeStyle = '#fff'; c.lineWidth = 6 * (1 - u) + 1; c.beginPath(); c.arc(m.x, m.y, m.r * 2.4 * (0.3 + 0.7 * SV_EO(u)), 0, SV_TAU); c.stroke(); c.restore(); });
+    if (m.k === 'boss') { const nx = SV_ZS[this.zone.st + 1]; if (nx) this.zone.zt = Math.min(this.zone.zt, nx[0] - 20); this.ev.push({ k: 'text', x: m.x, y: m.y - 100, txt: '20초 뒤 안전 구역이 다시 줄어들어요', col: '#ff8aa8' }); }
+  }
+  monAI(m, dt, P) {
+    m.t += dt;      // 슬라임(닿으면 피해), 포자꽃(원거리 3연사 + 근접 깨물기), 골렘(내려찍기)
+    if (m.kb) { m.x += m.kb.vx * dt; m.y += m.kb.vy * dt; if ((m.kb.t -= dt) <= 0) m.kb = null; }
+    if (m.fl > 0) m.fl -= dt;
+    if (m.stun > 0) { m.stun -= dt; return; }
+    const le = SV_STAT[m.k].le, home = Math.hypot(m.x - m.hx, m.y - m.hy);
+    if (m.aggro && (!m.aggro.alive || Math.hypot(m.aggro.x - m.hx, m.aggro.y - m.hy) > le + 180)) m.aggro = null;
+    if (m.bcd > 0) m.bcd -= dt;
+    if (!m.aggro && m.k !== 'boss') { const p = P.find(u => Math.hypot(u.x - m.x, u.y - m.y) < m.r + (m.k === 'flower' ? 300 : 110)); if (p) m.aggro = p; }
+    const tg = m.aggro; m.cd -= dt;
+    if (m.k === 'slime') {
+      if (tg) { const a = Math.atan2(tg.y - m.y, tg.x - m.x); this.monMove(m, Math.cos(a) * 95 * dt, Math.sin(a) * 95 * dt); }
+      else if (home > 6) { this.monMove(m, (m.hx - m.x) / home * 80 * dt, (m.hy - m.y) / home * 80 * dt); m.hp = Math.min(m.max, m.hp + 20 * dt); }
+      for (const p of P) if (Math.hypot(p.x - m.x, p.y - m.y) < R + m.r + 4 && !(p.sTch > 0)) { p.sTch = 0.8; this.dealDamage(m, p, 5, null); }      // 닿으면 0.8초마다 5
+    } else if (m.k === 'flower') {
+      if (!tg && m.hp < m.max) m.hp = Math.min(m.max, m.hp + 15 * dt);
+      const d = tg ? Math.hypot(tg.x - m.x, tg.y - m.y) : 1e9;
+      if (tg && !m.st && d < m.r + R + 46 && !(m.bcd > 0)) this.flowerBite(m, tg, P);
+      else if (tg && !m.st && m.cd <= 0 && d < 380) this.flowerSpit(m, tg);
+    } else if (m.k === 'golem') {
+      if (m.st === 'slam') return;
+      if (tg) { const d = Math.hypot(tg.x - m.x, tg.y - m.y), a = Math.atan2(tg.y - m.y, tg.x - m.x); if (d > 90) this.monMove(m, Math.cos(a) * 65 * dt, Math.sin(a) * 65 * dt); if (d < 130 && m.cd <= 0) this.golemSlam(m); }
+      else if (home > 6) { this.monMove(m, (m.hx - m.x) / home * 70 * dt, (m.hy - m.y) / home * 70 * dt); m.hp = Math.min(m.max, m.hp + 25 * dt); }
+    } else if (m.k === 'boss') this.bossAI(m, dt, P);
+  }
+  flowerBite(m, tg, P) {      // 꽃잎 깨물기: 앞쪽 부채꼴 10
+    m.st = 'bite'; m.t = 0; m.bcd = 1.4;
+    const a = Math.atan2(tg.y - m.y, tg.x - m.x), x = m.x, y = m.y, RR = 86, arc = 1.5;
+    this.sDanger.push({ x, y, r: RR, end: this.fightT + 0.4 });
+    this.sfxAdd(0.4, (c, u) => { c.save(); c.translate(x, y); c.rotate(a); c.strokeStyle = '#ff6b9a'; c.lineWidth = 2.5; c.setLineDash([7, 5]); c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, RR, -arc / 2, arc / 2); c.closePath(); c.stroke(); c.fillStyle = `rgba(255,90,150,${0.1 + 0.25 * u})`; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, RR * u, -arc / 2, arc / 2); c.closePath(); c.fill(); c.restore(); });
+    this.later(0.4, () => {
+      if (!m.alive) return; m.st = 'bite2';
+      for (const p of this.players) if (p.alive && Math.hypot(p.x - x, p.y - y) < RR + R && Math.abs(normAng(Math.atan2(p.y - y, p.x - x) - a)) < arc / 2 + 0.25) this.dealDamage(m, p, 10, null);
+      this.later(0.25, () => { if (m.st === 'bite2') m.st = null; });
+    });
+  }
+  flowerSpit(m, tg) { m.st = 'spit'; m.t = 0; m.cd = 3.4; for (let k = 0; k < 3; k++) this.later(k * 0.32, () => { if (m.alive && tg.alive) this.spore(m, tg.x, tg.y, k); }); this.later(1.7, () => { if (m.st === 'spit' || m.st === 'spit2') m.st = null; }); }      // 포자 3연사
+  spore(m, tx, ty, k) {      // 포자 한 발: 예고 0.5초 → 날아감 0.45초 → 반경 34 안에 8
+    this.sDanger.push({ x: tx, y: ty, r: 34, end: this.fightT + 0.95 });
+    this.sfxAdd(0.5, (c, u) => { c.save(); c.strokeStyle = '#b8f070'; c.lineWidth = 2; c.setLineDash([5, 6]); c.beginPath(); c.arc(tx, ty, 34, 0, SV_TAU); c.stroke(); c.fillStyle = `rgba(184,240,112,${0.08 + 0.2 * u})`; c.beginPath(); c.arc(tx, ty, 34 * u, 0, SV_TAU); c.fill(); c.restore(); });
+    this.later(0.5, () => {
+      if (!m.alive) return; m.st = 'spit2';
+      const x0 = m.x, y0 = m.y - 30;
+      this.sfxAdd(0.45, (c, u) => { const x = x0 + (tx - x0) * u, y = y0 + (ty - y0) * u - Math.sin(Math.PI * u) * 80; c.save(); c.globalCompositeOperation = 'lighter'; c.fillStyle = '#c9ff7a'; c.beginPath(); c.arc(x, y, 12, 0, SV_TAU); c.fill(); c.restore(); });
+      this.later(0.45, () => { for (const p of this.players) if (p.alive && Math.hypot(p.x - tx, p.y - ty) < 34 + R) this.dealDamage(m, p, 8, null); if (k === 2 && m.st === 'spit2') m.st = null; else if (m.st === 'spit2') m.st = 'spit'; });
+    });
+  }
+  golemSlam(m) {      // 내려찍기: 반경 110 예고 0.7초 뒤 15
+    m.st = 'slam'; m.t = 0; m.cd = 2.6; const x = m.x, y = m.y, RR = 110;
+    this.sDanger.push({ x, y, r: RR, end: this.fightT + 0.7 });
+    this.sfxAdd(0.7, (c, u) => { c.save(); c.strokeStyle = '#ff6b4a'; c.lineWidth = 3; c.setLineDash([10, 7]); c.beginPath(); c.arc(x, y, RR, 0, SV_TAU); c.stroke(); c.fillStyle = `rgba(255,90,60,${0.1 + 0.25 * u})`; c.beginPath(); c.arc(x, y, RR * u, 0, SV_TAU); c.fill(); c.restore(); });
+    this.later(0.7, () => { m.st = null; if (!m.alive) return; this.sfxAdd(0.5, (c, u) => { c.save(); c.globalAlpha = 1 - u; c.strokeStyle = '#ffd0a0'; c.lineWidth = 10 * (1 - u) + 2; c.beginPath(); c.arc(x, y, (RR + 20) * SV_EO(u), 0, SV_TAU); c.stroke(); c.restore(); }); for (const p of this.players) if (p.alive && Math.hypot(p.x - x, p.y - y) < RR + R) this.dealDamage(m, p, 15, null); });
+  }
+  bossAI(b, dt, P) {      // 보스: 가까이 온 사람을 공격 (웨이브·볼리·돌진·돌 던지기·회전·주먹 중 랜덤, 같은 것 연속 X)
+    if (b.busy > 0) { b.busy -= dt; return; }
+    const dd = (u, v) => Math.hypot(u.x - v.x, u.y - v.y);
+    const near = P.slice().sort((p, q) => dd(p, b) - dd(q, b))[0];
+    const tg = b.aggro && b.aggro.alive && dd(b.aggro, b) < 700 ? b.aggro : near && dd(near, b) < 380 ? near : null;
+    if (!tg) { b.aggro = null; this.monHome(b, 60 * dt); return; }
+    if (dd(tg, b) > 650) { this.monHome(b, 60 * dt); return; }
+    b.cd -= dt; if (b.cd > 0) return;
+    const d = dd(tg, b), PL = ['wave', 'volley', 'charge', 'throw', 'spin', ...(d < 170 ? ['punch', 'punch'] : [])].filter(p => p !== b.last), pat = b.last = PL[Math.floor(Math.random() * PL.length)];
+    if (pat === 'wave') {      // 충격파 3번: 반경 확장, 링에 닿으면 12
+      b.busy = 2; b.cd = 1;
+      this.sfxAdd(0.35, null, { upd: u => { b.hand = SV_EO(u); } });
+      this.later(1.4, () => this.sfxAdd(0.4, null, { upd: u => { b.hand = 1 - u; } }));
+      for (let k = 0; k < 3; k++) this.later(0.35 + k * 0.35, () => {
+        const x = b.x, y = b.y, got = new Set();
+        this.sfxAdd(0.9, (c, u) => { c.save(); c.globalAlpha = 1 - u * 0.7; c.strokeStyle = k ? '#ffd24a' : '#fff'; c.lineWidth = 12 * (1 - u) + 3; c.beginPath(); c.arc(x, y, b.r + 360 * u, 0, SV_TAU); c.stroke(); c.restore(); },
+          { upd: u => { const r = b.r + 360 * u; for (const p of this.players) if (p.alive && !got.has(p) && Math.abs(Math.hypot(p.x - x, p.y - y) - r) < R + 8) { got.add(p); this.dealDamage(b, p, 12, null); } } });
+      });
+    }
+    if (pat === 'volley') {      // 12발 방사형 발사, 10
+      b.busy = 1.4; b.cd = 1;
+      for (let i = 0; i < 12; i++) { const a = i / 12 * SV_TAU + (Math.random() - 0.5) * 0.1; this.sProj.push({ x: b.x + Math.cos(a) * b.r, y: b.y + Math.sin(a) * b.r, vx: Math.cos(a) * 480, vy: Math.sin(a) * 480, r: 14, dmg: 10, life: 1.3, src: b }); }
+    }
+    if (pat === 'charge') {      // 돌진 380: 닿은 사람에게 20
+      b.busy = 1.6; b.cd = 1.2; const a = Math.atan2(tg.y - b.y, tg.x - b.x), L = 380, ax = b.x, ay = b.y, hs = new Set();
+      this.sfxAdd(0.7, (c, u) => { c.save(); c.translate(ax, ay); c.rotate(a); c.fillStyle = `rgba(255,70,50,${0.12 + 0.25 * u})`; c.fillRect(0, -b.r, L * u, b.r * 2); c.strokeStyle = '#ff6b4a'; c.lineWidth = 3; c.setLineDash([10, 7]); c.strokeRect(0, -b.r, L, b.r * 2); c.restore(); });
+      this.later(0.7, () => { if (!b.alive) return; this.sfxAdd(0.3, null, { upd: u => { this.monTo(b, ax + Math.cos(a) * L * SV_EO(u), ay + Math.sin(a) * L * SV_EO(u)); for (const p of this.players) if (p.alive && !hs.has(p) && dd(p, b) < b.r + R) { hs.add(p); this.dealDamage(b, p, 20, null); } } }); });
+    }
+    if (pat === 'throw') {      // 돌 2개를 던져 찍음 (예고 0.95초), 15
+      b.busy = 2.1; b.cd = 0.8; const a = Math.atan2(tg.y - b.y, tg.x - b.x), RR = 80;
+      const Q = [-1, 1].map(s => ({ x: tg.x + Math.cos(a + Math.PI / 2) * 75 * s, y: tg.y + Math.sin(a + Math.PI / 2) * 75 * s }));
+      for (const q of Q) { this.sDanger.push({ x: q.x, y: q.y, r: RR, end: this.fightT + 0.95 }); this.sfxAdd(0.95, (c, u) => { c.save(); c.strokeStyle = '#ff6b4a'; c.lineWidth = 3; c.setLineDash([9, 6]); c.beginPath(); c.arc(q.x, q.y, RR, 0, SV_TAU); c.stroke(); c.fillStyle = `rgba(255,90,60,${0.1 + 0.25 * u})`; c.beginPath(); c.arc(q.x, q.y, RR * u, 0, SV_TAU); c.fill(); c.restore(); }); }
+      this.sfxAdd(0.95, (c, u) => { c.save(); for (let i = 0; i < 2; i++) { const s = i ? 1 : -1, sx = b.x + s * 96, sy = b.y, x = sx + (Q[i].x - sx) * SV_EO(u), y = sy + (Q[i].y - sy) * SV_EO(u) - Math.sin(Math.PI * u) * 90; c.fillStyle = '#8a7f70'; c.strokeStyle = '#3a3020'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 18, 0, SV_TAU); c.fill(); c.stroke(); } c.restore(); });
+      this.later(0.95, () => { for (const q of Q) this.sfxAdd(0.5, (c, u) => { c.save(); c.globalAlpha = 1 - u; c.strokeStyle = '#ffd0a0'; c.lineWidth = 10 * (1 - u) + 2; c.beginPath(); c.arc(q.x, q.y, (RR + 24) * SV_EO(u), 0, SV_TAU); c.stroke(); c.restore(); }); for (const p of this.players) if (p.alive && Q.some(q => dd(p, q) < RR + R)) this.dealDamage(b, p, 15, null); });
+    }
+    if (pat === 'spin') {      // 돌 2개가 크게 돌아감 (0.5초마다 닿은 사람 12)
+      b.busy = 3.4; b.cd = 0.8; const RR = 230, hs = new Map(), a0 = Math.random() * SV_TAU;
+      this.sfxAdd(0.6, (c, u) => { c.save(); c.strokeStyle = '#ff6b4a'; c.lineWidth = 3; c.setLineDash([12, 8]); c.beginPath(); c.arc(b.x, b.y, RR, 0, SV_TAU); c.stroke(); c.restore(); });
+      this.sfxAdd(3.2, null, { upd: u => {
+        const t = u * 3.2, rr = t < 0.6 ? 96 : t < 2.7 ? 96 + (RR - 96) * SV_EO(Math.min(1, (t - 0.6) / 0.5)) : RR - (RR - 96) * SV_EO(Math.min(1, (t - 2.7) / 0.5)), ang = a0 + (t < 0.6 ? 0 : (t - 0.6) * 4.6);
+        b.rk = [0, 1].map(i => ({ x: b.x + Math.cos(ang + i * Math.PI) * rr, y: b.y + Math.sin(ang + i * Math.PI) * rr }));
+        if (t > 0.6) for (const q of b.rk) for (const p of this.players) if (p.alive && dd(p, q) < 30 + R && !((hs.get(p) || -1) > this.fightT)) { hs.set(p, this.fightT + 0.5); this.dealDamage(b, p, 12, null); }
+      }, end: () => { b.rk = null; } });
+    }
+    if (pat === 'punch') {      // 주먹: 가까이 있을 때만, 예고 0.6초 뒤 반경 90에 15
+      b.busy = 1.1; b.cd = 0.6; const a = Math.atan2(tg.y - b.y, tg.x - b.x), x = b.x + Math.cos(a) * 110, y = b.y + Math.sin(a) * 110;
+      this.sDanger.push({ x, y, r: 90, end: this.fightT + 0.6 });
+      this.sfxAdd(0.6, (c, u) => { c.save(); c.strokeStyle = '#ff6b4a'; c.lineWidth = 3; c.setLineDash([8, 6]); c.beginPath(); c.arc(x, y, 90, 0, SV_TAU); c.stroke(); c.fillStyle = `rgba(255,90,60,${0.1 + 0.25 * u})`; c.beginPath(); c.arc(x, y, 90 * u, 0, SV_TAU); c.fill(); c.restore(); });
+      this.sfxAdd(0.6, null, { upd: u => { b.hand = 0.6 * SV_EO(u); }, end: () => { b.hand = 0; } });
+      this.later(0.6, () => { this.sfxAdd(0.4, (c, u) => { c.save(); c.globalAlpha = 1 - u; c.strokeStyle = '#ffd0a0'; c.lineWidth = 10 * (1 - u) + 2; c.beginPath(); c.arc(x, y, (110) * SV_EO(u), 0, SV_TAU); c.stroke(); c.restore(); }); for (const p of this.players) if (p.alive && dd(p, { x, y }) < 90 + R) this.dealDamage(b, p, 15, null); });
+    }
+  }
+  sepMons(P) {      // 몬스터끼리, 몬스터와 사람이 겹치지 않게 (보스·포자꽃은 밀리지 않음)
+    const M = this.mons.filter(m => m.alive); if (this.boss && this.boss.alive) M.push(this.boss);
+    const W8 = m => m.k === 'boss' || m.k === 'flower' ? 0 : m.k === 'golem' ? 0.25 : 1;
+    for (let i = 0; i < M.length; i++) {
+      for (let j = i + 1; j < M.length; j++) { const a = M[i], b = M[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01, ov = a.r + b.r - d; if (ov <= 0) continue; const wa = W8(a), wb = W8(b), s = (wa + wb) || 1; a.x -= dx / d * ov * wa / s; a.y -= dy / d * ov * wa / s; b.x += dx / d * ov * wb / s; b.y += dy / d * ov * wb / s; }
+      for (const p of P) { const a = M[i], dx = a.x - p.x, dy = a.y - p.y, d = Math.hypot(dx, dy) || 0.01, ov = a.r + R - d; if (ov > 0) { const w = W8(a); a.x += dx / d * ov * w; a.y += dy / d * ov * w; } }
+    }
+    for (const m of M) this.monTo(m, m.x, m.y);
+  }
+  stepSurv(dt) {      // 매 틱: 보스 등장 → 구역 → 몬스터 → 보스 → 죽음 → 겹침 → 투사체·구슬·정수·예고
+    const P = this.players.filter(p => p.alive), Z = this.zone;
+    for (const p of this.players) if (p.sTch > 0) p.sTch -= dt;
+    if (!this.boss && this.fightT >= SV_BOSS_T) {
+      const b = this.boss = this.mkMon('boss', SURV_C, SURV_C); b.hx = SURV_C; b.hy = SURV_C; b.cd = 2;
+      this.ev.push({ k: 'text', x: SURV_C, y: SURV_C - 200, txt: '고대 수호자 등장!', col: '#ffd24a' });
+      this.sfxAdd(0.7, (c, u) => { c.save(); c.strokeStyle = '#ffd24a'; c.lineWidth = 12 * (1 - u) + 2; c.beginPath(); c.arc(b.x, b.y, 260 * SV_EO(u), 0, SV_TAU); c.stroke(); c.restore(); });
+    }
+    this.stepZone(dt);
+    for (const m of this.mons) if (m.alive && m.hp <= 0) this.monDie(m);      // 죽음 판정을 먼저 (AI의 회복이 살려내지 않게)
+    if (this.boss && this.boss.alive && this.boss.hp <= 0) this.monDie(this.boss);
+    for (const m of this.mons) {
+      if (!m.alive) { if (m.respawn > 0 && (m.respawn -= dt) <= 0) { m.alive = true; m.hp = m.max; m.x = m.hx; m.y = m.hy; m.aggro = null; m.st = null; m.respawn = -1; } continue; }
+      this.monAI(m, dt, P);
+    }
+    if (this.boss && this.boss.alive) this.bossAI(this.boss, dt, P);
+    this.sepMons(P);
+    for (const s of this.sProj) { s.life -= dt; s.x += s.vx * dt; s.y += s.vy * dt; if (Math.hypot(s.x - SURV_C, s.y - SURV_C) > SURV_C) s.life = 0; for (const p of this.players) if (s.life > 0 && p.alive && Math.hypot(p.x - s.x, p.y - s.y) < R + s.r) { this.dealDamage(s.src, p, s.dmg, null); s.life = 0; } }
+    this.sProj = this.sProj.filter(s => s.life > 0);
+    for (const o of this.sOrb) { o.t += dt; o.x += o.vx * dt; o.y += o.vy * dt; o.vx *= 0.9; o.vy *= 0.9; for (const p of P) if (!o.dead && o.t > 0.6 && p.alive && Math.hypot(o.x - p.x, o.y - p.y) < R + 20) { o.dead = true; this.survGain(p, o.g); break; } }
+    this.sOrb = this.sOrb.filter(o => !o.dead);
+    this.sEssT += dt; if (this.sEssT >= 20) { this.sEssT = 0; if (this.sEss.filter(e => !e.drop && !e.gone).length < 3) { const a = Math.random() * SV_TAU, r = Math.sqrt(Math.random()) * Math.max(0, Z.r - 80); this.sEss.push({ x: SURV_C + Math.cos(a) * r, y: SURV_C + Math.sin(a) * r, t: Math.random() * 3, drop: false, gone: false }); } }
+    for (const e of this.sEss) if (!e.gone) for (const p of P) if (p.alive && Math.hypot(e.x - p.x, e.y - p.y) < R + 14) { e.gone = true; p.hp = Math.min(p.maxHp, p.hp + 20); this.ev.push({ k: 'text', x: p.x, y: p.y - 46, txt: '+20', col: '#6bf0b0' }); break; }
+    this.sEss = this.sEss.filter(e => !e.gone);
+    this.sDanger = this.sDanger.filter(z => z.end > this.fightT);
+    const done = [];
+    for (const s of this.sfx) { s.t += dt; if (s.upd) s.upd(Math.min(1, s.t / s.d)); if (s.t >= s.d) done.push(s); }
+    this.sfx = this.sfx.filter(s => s.t < s.d);
+    for (const s of done) if (s.end) s.end();
+  }
+  survDeaths() {      // 쓰러진 사람: 나를 잡은 사람이 체력 40 흡수, 가진 증강 절반(반올림)과 궁극기를 구슬로 떨굼
+    for (const p of this.players) {
+      if (p.alive || p.sDead) continue;
+      p.sDead = true;
+      const k = p.lastBy;
+      if (k && !k.mon && k.alive) { k.hp = Math.min(k.maxHp, k.hp + 40); this.ev.push({ k: 'text', x: k.x, y: k.y - 46, txt: '+40 흡수', col: '#ff6b8a' }); }
+      const A = p.aug || {}, sN = (p.augExtra || []).length, n0 = sN + (A.skill ? 1 : 0), n = Math.round(n0 / 2), gs = [];
+      for (let i = 0; i < n; i++) gs.push(Math.random() * n0 < sN ? 'stat' : 'skill');
+      if (A.ult) gs.push('ult');
+      if (!gs.length) gs.push('stat');
+      gs.forEach((g, i) => { const a = i / gs.length * SV_TAU + 0.4; this.sOrb.push({ x: p.x, y: p.y, vx: Math.cos(a) * 200, vy: Math.sin(a) * 200, g, t: 0 }); });
+      this.ev.push({ k: 'text', x: p.x, y: p.y - 40, txt: p.ch.name + ' 쓰러짐', col: '#ffffff' });
+    }
+  }
+  survGain(p, g) {      // 구슬: 스탯은 쌓이고(최대 6개), 스킬·궁극기는 하나씩 교체 (엔진 증강 목록에서 무작위 3개 중 하나)
+    const kind = g === 'stat' ? 'stat' : g === 'skill' ? 'skill' : 'ult';
+    if (kind === 'stat' && (p.augExtra || []).length >= 6) return;
+    const L = augOffers(p, kind), id = L[Math.floor(Math.random() * L.length)];
+    if (!id) return;
+    if (!p.aug) p.aug = {};
+    if (kind === 'stat') p.augExtra = (p.augExtra || []).concat(id); else if (kind === 'skill') p.aug.skill = id; else p.aug.ult = id;
+    augChar(p);
+    const nm = p.ch.hp + (p.carryHp || 0); p.hp = Math.min(nm, p.hp + Math.max(0, nm - p.maxHp)); p.maxHp = nm;      // 체력 증가분만큼 더 채움
+    const info = augInfo(id); this.ev.push({ k: 'text', x: p.x, y: p.y - 64, txt: '✨ ' + ((info && info.name) || id), col: '#ffd24a' });
+  }
+  stepSurvBots(dt) {      // 사람 자리도 컴퓨터: 구역·보스·위험 피하기·정수·구슬·몬스터 사냥은 여기서, 나머지 싸움은 엔진 AI가 함
+    for (const p of this.players) { if (!p.alive) continue; if (!this.survOverride(p, dt)) this.ai(p, dt); }
+  }
+  survOverride(p, dt) {      // 생존 우선: 구역 > 위험 피하기 > 쫓아오는 몬스터 받아치기(체력 낮으면 도망) > 보스 거리·후반 보스 사냥 > 정수·구슬 > 사람 피하기 > 몬스터 사냥 > 떠돌기
+    const Z = this.zone, f = p.hp / p.maxHp, D = v => Math.hypot(v.x - p.x, v.y - p.y);
+    const nz = SV_ZS[Z.st + 1], frz = this.boss && this.boss.alive;
+    const safeR = Math.min(Z.r, nz && nz[0] - Z.zt < 10 && !frz ? nz[1] : 1e9);      // 곧 줄어들 구역까지 미리 생각함
+    if (Math.hypot(p.x - Z.x, p.y - Z.y) > safeR - 90) { this.survGo(p, Z.x, Z.y); return true; }
+    const hz = this.sDanger.find(z => z.end > this.fightT && Math.hypot(p.x - z.x, p.y - z.y) < z.r + R + 8);
+    if (hz) { this.survAway(p, hz, 1.1); return true; }
+    const b = this.boss, bossLate = this.fightT > SV_BOSS_T + 30;
+    const chase = this.mons.find(v => v.alive && v.aggro === p && D(v) < 260);      // 나를 쫓아오는 몬스터
+    if (chase) { if (f < 0.35) { this.survAway(p, chase); return true; } this.survAttack(p, chase); return true; }
+    const fl = this.mons.find(v => v.alive && v.k === 'flower' && D(v) < 400 && f < 0.75);      // 포자꽃 사정거리는 피함
+    if (fl && f < 0.75) { this.survAway(p, fl); return true; }
+    if (b && b.alive) {
+      if (bossLate && f >= 0.5 && Math.hypot(b.x - Z.x, b.y - Z.y) <= safeR - 60) { this.survAttack(p, b); return true; }      // 후반: 건강한 사람이 보스 사냥
+      if (D(b) < Math.min(560, Math.max(260, safeR * 0.75))) { this.survAway(p, b); return true; }
+    }
+    if (f < 0.7) { const e = this.sEss.filter(e => Math.hypot(e.x - Z.x, e.y - Z.y) < safeR - 60).sort((a, c) => D(a) - D(c))[0]; if (e && D(e) < 800) { this.survGo(p, e.x, e.y); return true; } }
+    const o = this.sOrb.filter(q => q.t > 0.6 && D(q) < 340).sort((a, c) => D(a) - D(c))[0];
+    if (o) { this.survGo(p, o.x, o.y); return true; }
+    const near = this.players.filter(v => v !== p && v.alive && D(v) < 320);      // 나보다 센 사람은 피함
+    const scary = near.find(v => f < 0.55 || v.hp > p.hp + 15);
+    if (scary) { this.survAway(p, scary); return true; }
+    const weak = this.players.find(v => v !== p && v.alive && D(v) < 380 && this.fightT > 45 && f >= 0.8 && v.hp < p.hp * 0.5);
+    if (weak) return false;      // 확실히 약한 사람만 엔진 AI가 싸움
+    if (f >= 0.5) {      // 몬스터 사냥 (가장 가까운 것)
+      let tg = null, bd = Infinity;
+      for (const v of this.mons) if (v.alive && D(v) < bd && Math.hypot(v.x - Z.x, v.y - Z.y) <= safeR - 60) { bd = D(v); tg = v; }
+      if (tg && bd < 420) { this.survAttack(p, tg); return true; }
+    }
+    if (!p.wTx || Math.hypot(p.wTx - p.x, p.wTy - p.y) < 14 || Math.hypot(p.wTx - Z.x, p.wTy - Z.y) > safeR * 0.7) { const a = Math.random() * SV_TAU, r = Math.random() * safeR * 0.6; p.wTx = Z.x + Math.cos(a) * r; p.wTy = Z.y + Math.sin(a) * r; }
+    this.survGo(p, p.wTx, p.wTy); return true;      // 할 일이 없으면 구역 안을 떠돎
+  }
+  survAttack(p, t) {      // t에게 다가가서 평타 (닿을 거리 안이면 때림)
+    const A = atkOf(p), reach = A.type === 'melee' ? A.range + t.r : 280, d = Math.hypot(t.x - p.x, t.y - p.y);
+    if (d > reach) this.survGo(p, t.x, t.y); else { p.aim = Math.atan2(t.y - p.y, t.x - p.x); p.inp = { mx: 0, my: 0 }; if (p.atkCd <= 0) this.basicAttack(p); }
+  }
+  survGo(p, x, y) { const dx = x - p.x, dy = y - p.y, l = Math.hypot(dx, dy); p.inp = l > 4 ? { mx: dx / l, my: dy / l } : { mx: 0, my: 0 }; }
+  survAway(p, v, k = 1) { const dx = p.x - v.x, dy = p.y - v.y, l = Math.hypot(dx, dy) || 1; this.survGo(p, p.x + dx / l * 200 * k, p.y + dy / l * 200 * k); }
+
   stepFight(dt) {
     if (this.remote) for (const p of this.players) { const H2 = p.posH || (p.posH = []); H2.push([this.fightT, p.x, p.y]); while (H2.length && this.fightT - H2[0][0] > 0.3) H2.shift(); }      // 최근 0.3초 위치(근접 평타 지연 보정)
     const P = this.players;
-    if (this.surv) { for (const p of P) if (p.alive) this.ai(p, dt); }
+    if (this.surv) this.stepSurvBots(dt);
     else { if (!this.remote && !this.quad && !this.practice) this.ai(P[1], dt); if (this.auto0) this.ai(P[0], dt); }
     this.stepTq(dt); this.stepZones(dt); this.stepPools(dt); this.stepMapFx(dt);
     this.stepPWalls(dt);
@@ -1431,9 +1694,11 @@ class Game {
       if (!orbs.length) { p.skCd[i] = cd; p.orbSk = -1; } else p.skCd[i] = cd + Math.max(...orbs.map(m => Math.max(0, m.life)));
     }
     this.stepBullets(dt);
+    if (this.surv) this.stepSurv(dt);      // 서바이벌: 몬스터·보스·안전 구역·정수·구슬
     for (const p of P) if (p.hp <= 0 && p.alive && p.ch.revive && !p.revUsed) this.revive(p);      // 부활(천사 궁극기)
     for (const p of P) if (p.hp <= 0) p.alive = false;
     if (this.surv) {      // 서바이벌: 쓰러진 순서대로 등수(남은 사람 수 + 1). 한 명만 남으면 끝
+      this.survDeaths();
       const left = P.filter(p => p.alive).length;
       for (const p of P) if (!p.alive && p.place == null) p.place = left + 1;
       if (left <= 1) {
