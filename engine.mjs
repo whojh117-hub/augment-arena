@@ -1673,8 +1673,21 @@ class Game {
     if (!p.wTx || Math.hypot(p.wTx - p.x, p.wTy - p.y) < 14 || Math.hypot(p.wTx - Z.x, p.wTy - Z.y) > safeR * 0.7) { const a = Math.random() * SV_TAU, r = Math.random() * safeR * 0.6; p.wTx = Z.x + Math.cos(a) * r; p.wTy = Z.y + Math.sin(a) * r; }
     this.survGo(p, p.wTx, p.wTy); return true;      // 할 일이 없으면 구역 안을 떠돎
   }
-  survAttack(p, t) {      // t에게 다가가서 평타 (닿을 거리 안이면 때림)
+  survCast(p, t, d, ang) {      // 싸울 때 쓸 수 있는 스킬·궁극기를 엔진의 want로 넘김 (방어·도주형 스킬은 제외)
+    const W = p.want;
+    for (let i = 0; i < 3; i++) {
+      if (W.sk[i]) break;
+      const sk = skOf(p, i), u = (sk.ai || {}).use;
+      if (!sk || ['defend', 'block', 'escape'].includes(u) || d > 340) continue;
+      if (p.skCd[i] > 0 && !this.skFree(p, i)) continue;
+      if (!this.canUse(p, i, ang)) continue;
+      W.sk[i] = 1; W.angs[i] = ang; W.dists[i] = Math.min(1, d / 340); break;
+    }
+    if (!W.sk[3] && p.ch.ult && d <= 420 && this.ultState(p)[0]) { W.sk[3] = 1; W.angs[3] = ang; }
+  }
+  survAttack(p, t) {      // t에게 다가가서 평타 (닿을 거리 안이면 때림), 스킬·궁극기도 함께
     const A = atkOf(p), reach = A.type === 'melee' ? A.range + t.r : 280, d = Math.hypot(t.x - p.x, t.y - p.y);
+    this.survCast(p, t, d, Math.atan2(t.y - p.y, t.x - p.x));
     if (d > reach) this.survGo(p, t.x, t.y); else { p.aim = Math.atan2(t.y - p.y, t.x - p.x); p.inp = { mx: 0, my: 0 }; if (p.atkCd <= 0) this.basicAttack(p); }
   }
   survGo(p, x, y) { const dx = x - p.x, dy = y - p.y, l = Math.hypot(dx, dy); p.inp = l > 4 ? { mx: dx / l, my: dy / l } : { mx: 0, my: 0 }; }
@@ -1700,7 +1713,7 @@ class Game {
     if (this.surv) {      // 서바이벌: 쓰러진 순서대로 등수(남은 사람 수 + 1). 한 명만 남으면 끝
       this.survDeaths();
       const left = P.filter(p => p.alive).length;
-      for (const p of P) if (!p.alive && p.place == null) p.place = left + 1;
+      const fresh = P.filter(p => !p.alive && p.place == null); fresh.forEach((p, i) => { p.place = left + 1 + i; });      // 같은 틱에 쓰러지면 등수를 나눠 줌
       if (left <= 1) {
         const win = P.find(p => p.alive) || null;
         if (win) win.place = 1;
