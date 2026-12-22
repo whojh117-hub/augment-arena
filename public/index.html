@@ -2512,7 +2512,7 @@ function survStart() {      // 서바이벌: 내 캐릭터(직접 조작) + 무�
   if (isLocked(selKey)) return;
   resolveMy();
   const rest = rndPick(CHAR_ORDER.filter(c => c !== myChar), 7);
-  game = new Game(null, null, diffKey, 'basic', [myChar, ...rest]); game.augOn = false; game.human0 = true; scene = 'play'; lastPh = ''; floats = []; parts = [];
+  game = new Game(null, null, diffKey, 'basic', [myChar, ...rest]); game.augOn = false; game.human0 = true; game.auto0 = false; scene = 'play'; lastPh = ''; floats = []; parts = [];
   setupButtons(); resetTouch(); setEndMode();
   $('menu').hidden = true; $('vs').hidden = true; $('end').hidden = true;
 }
