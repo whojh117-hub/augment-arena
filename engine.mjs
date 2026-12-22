@@ -1,6 +1,7 @@
 // 자동 생성 파일입니다. 직접 고치지 말고 index.html을 고친 뒤 `node tools/build.mjs`를 실행하세요.
 // ===== ENGINE START =====
-const W = 960, H = 540, R = 20;
+let W = 960, H = 540; const R = 20;      // 맵 크기(서바이벌은 더 큼). 기본은 960×540
+const setWorld = (w, h) => { W = w; H = h; };
 const WIN = 3, COUNT_TIME = 3, ROUNDEND_TIME = 2.8, OT_START = 40;   // 전투 40초가 지나면 서든데스: 모든 피해 2배
 const OT_DMG_MUL = 2;
 const DASH = { cd: 5, time: 0.28, speed: 640 };   // 대시: 사용 중 무적, 쿨타임 5초
