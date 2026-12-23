@@ -32,6 +32,7 @@ const SPAWN8 = Array.from({ length: 8 }, (_, i) => ({ x: SURV_C + SURV_R * Math.
 // 서바이벌 몬스터·보스·구역 (미리보기 값 그대로, 좌표는 2300 맵 기준으로 옮김)
 const SV_TAU = Math.PI * 2, SV_EO = t => 1 - (1 - t) ** 3;
 const SV_ZS = [[40, 950], [60, 770], [80, 600], [100, 440], [120, 290], [140, 120]];      // 안전 구역 축소: [시작 시각, 반지름], 20초마다 (보스가 살아 있는 동안 멈춤)
+const SV_HPUP = { stat: 10, skill: 15, ult: 25 };      // 증강 하나를 얻을 때마다 늘어나는 최대체력
 const SV_BOSS_T = 100;      // 보스 등장 1분 40초
 const SV_STAT = { slime: { hp: 200, r: 26, le: 240, respawn: 30 }, flower: { hp: 160, r: 26, le: 220, respawn: 40 }, golem: { hp: 320, r: 38, le: 280, respawn: 60 }, boss: { hp: 600, r: 66, le: 1e9, respawn: 0 } };      // le: 자리에서 이만큼까지만 쫓아옴
 const SV_MONS = [
@@ -462,7 +463,8 @@ class Game {
       for (const p of this.players) { const e = this.foe(p); p.aim = Math.atan2(e.y - p.y, e.x - p.x); }
       if (this.timer <= 0) { this.ph = 'fight'; this.fightT = 0; }
     } else if (this.ph === 'fight') {
-      this.fightT += dt; this.stepFight(dt);
+      if (this.surv && this.human0 && !this.remote) { const p0 = this.players[0]; if (!p0.sPick && p0.sQ && p0.sQ.length) { const kd = p0.sQ.shift(), of = augOffers(p0, kd); if (of.length) p0.sPick = { kind: kd, offers: of }; } }
+      if (!(this.surv && this.human0 && !this.remote && this.players[0].sPick)) { this.fightT += dt; this.stepFight(dt); }      // 서바이벌: 증강 고르는 동안 잠깐 멈춤
       if (this.practice) { const d = this.players[1], sp = SPAWN[1]; d.hp = d.maxHp; d.alive = true; d.stun = 0; d.slowT = 0; d.slowMul = 1; d.charge = null; d.inp = { mx: 0, my: 0 }; d.x = sp.x; d.y = sp.y; d.vx = d.vy = 0; this.players[0].hp = Math.max(this.players[0].hp, 1); this.fightT = 0; this.res = null; this.ph = 'fight'; }      // 연습 인형은 죽지도 움직이지도 않음
     }
     else if (this.ph === 'end') {
@@ -1434,7 +1436,7 @@ class Game {
     this.mons = SV_MONS.map(m => this.mkMon(m.k, m.x, m.y));
     this.boss = null; this.sOrb = []; this.sEss = SV_ESS0.map(e => ({ x: e.x, y: e.y, t: Math.random() * 3, drop: false, gone: false })); this.sEssT = 0;
     this.sfx = []; this.sProj = []; this.sDanger = [];
-    for (const p of this.players) { p.sTch = 0; p.lastBy = null; p.sDead = false; p.augExtra = []; }
+    for (const p of this.players) { p.sTch = 0; p.lastBy = null; p.sDead = false; p.augExtra = []; p.svHp = 0; p.sPick = null; p.sQ = []; }
   }
   mkMon(k, x, y) { const D = SV_STAT[k]; return { mon: true, dashT: 0, inv: 0, stl: 0, slowT: 0, slowMul: 1, sil: 0, shield: 0, shieldT: 0, dr: 0, drT: 0, haste: 0, hasteMul: 1, cnt: null, guard: null, charge: null, k, x, y, hx: x, hy: y, hp: D.hp, max: D.hp, r: D.r, alive: true, idx: -1, team: -1, ch: {}, aggro: null, cd: 1 + Math.random(), bcd: 0, st: null, t: 0, stun: 0, kb: null, fl: 0, respawn: -1, ph: Math.random() * 6, hand: 0, rk: null, busy: 0, kx: 0 }; }
   otOn() { return !this.surv && this.fightT > OT_START; }      // 서든데스(피해 2배)는 서바이벌에 없음
@@ -1606,7 +1608,7 @@ class Game {
     for (const o of this.sOrb) { o.t += dt; o.x += o.vx * dt; o.y += o.vy * dt; o.vx *= 0.9; o.vy *= 0.9; for (const p of P) if (!o.dead && o.t > 0.6 && p.alive && Math.hypot(o.x - p.x, o.y - p.y) < R + 20) { o.dead = true; this.survGain(p, o.g); break; } }
     this.sOrb = this.sOrb.filter(o => !o.dead);
     this.sEssT += dt; if (this.sEssT >= 20) { this.sEssT = 0; if (this.sEss.filter(e => !e.drop && !e.gone).length < 3) { const a = Math.random() * SV_TAU, r = Math.sqrt(Math.random()) * Math.max(0, Z.r - 80); this.sEss.push({ x: SURV_C + Math.cos(a) * r, y: SURV_C + Math.sin(a) * r, t: Math.random() * 3, drop: false, gone: false }); } }
-    for (const e of this.sEss) if (!e.gone) for (const p of P) if (p.alive && Math.hypot(e.x - p.x, e.y - p.y) < R + 14) { e.gone = true; p.hp = Math.min(p.maxHp, p.hp + 20); this.ev.push({ k: 'text', x: p.x, y: p.y - 46, txt: '+20', col: '#6bf0b0' }); break; }
+    for (const e of this.sEss) if (!e.gone) for (const p of P) if (p.alive && Math.hypot(e.x - p.x, e.y - p.y) < R + 14) { e.gone = true; const gd = Math.max(0, Math.min(20, p.maxHp - p.hp)); p.hp += gd; this.ev.push({ k: 'heal', to: p.idx, d: Math.round(gd), src: 'ess', fx: e.x, fy: e.y }); break; }
     this.sEss = this.sEss.filter(e => !e.gone);
     this.sDanger = this.sDanger.filter(z => z.end > this.fightT);
     const done = [];
@@ -1619,7 +1621,7 @@ class Game {
       if (p.alive || p.sDead) continue;
       p.sDead = true;
       const k = p.lastBy;
-      if (k && !k.mon && k.alive) { k.hp = Math.min(k.maxHp, k.hp + 40); this.ev.push({ k: 'text', x: k.x, y: k.y - 46, txt: '+40 흡수', col: '#ff6b8a' }); }
+      if (k && !k.mon && k.alive) { const gd = Math.max(0, Math.min(40, k.maxHp - k.hp)); k.hp += gd; this.ev.push({ k: 'heal', to: k.idx, d: Math.round(gd), src: 'kill', fx: p.x, fy: p.y }); }
       const A = p.aug || {}, sN = (p.augExtra || []).length, n0 = sN + (A.skill ? 1 : 0), n = Math.round(n0 / 2), gs = [];
       for (let i = 0; i < n; i++) gs.push(Math.random() * n0 < sN ? 'stat' : 'skill');
       if (A.ult) gs.push('ult');
@@ -1628,17 +1630,22 @@ class Game {
       this.ev.push({ k: 'text', x: p.x, y: p.y - 40, txt: p.ch.name + ' 쓰러짐', col: '#ffffff' });
     }
   }
-  survGain(p, g) {      // 구슬: 스탯은 쌓이고(최대 6개), 스킬·궁극기는 하나씩 교체 (엔진 증강 목록에서 무작위 3개 중 하나)
+  survGain(p, g) {      // 구슬: 스탯은 쌓이고(최대 6개), 스킬·궁극기는 하나씩 교체. 사람은 3개 중 고르고, 컴퓨터는 무작위
     const kind = g === 'stat' ? 'stat' : g === 'skill' ? 'skill' : 'ult';
     if (kind === 'stat' && (p.augExtra || []).length >= 6) return;
+    if (this.human0 && !this.remote && p.idx === 0) { (p.sQ || (p.sQ = [])).push(kind); return; }      // 고르는 화면은 stepSurv에서 차례로 띄움
     const L = augOffers(p, kind), id = L[Math.floor(Math.random() * L.length)];
-    if (!id) return;
+    if (id) this.survApply(p, kind, id);
+  }
+  survApply(p, kind, id) {      // 증강 적용 + 증강 하나마다 최대체력 증가 (스탯 10 · 스킬 15 · 궁극기 25)
     if (!p.aug) p.aug = {};
     if (kind === 'stat') p.augExtra = (p.augExtra || []).concat(id); else if (kind === 'skill') p.aug.skill = id; else p.aug.ult = id;
+    p.svHp = (p.svHp || 0) + SV_HPUP[kind];
     augChar(p);
-    const nm = p.ch.hp + (p.carryHp || 0); p.hp = Math.min(nm, p.hp + Math.max(0, nm - p.maxHp)); p.maxHp = nm;      // 체력 증가분만큼 더 채움
-    const info = augInfo(id); this.ev.push({ k: 'text', x: p.x, y: p.y - 64, txt: '✨ ' + ((info && info.name) || id), col: '#ffd24a' });
+    const nm = p.ch.hp + (p.carryHp || 0) + p.svHp; p.hp = Math.min(nm, p.hp + Math.max(0, nm - p.maxHp)); p.maxHp = nm;      // 늘어난 최대체력만큼 현재 체력도 채움
+    const info = augInfo(id); this.ev.push({ k: 'text', x: p.x, y: p.y - 64, txt: '✨ ' + ((info && info.name) || id), col: '#ffd24a' }, { k: 'text', x: p.x, y: p.y - 84, txt: '최대 체력 +' + SV_HPUP[kind], col: '#6bf0b0' });
   }
+  pickSurv(k, id) { const p = this.players[k]; if (p && p.sPick && p.sPick.offers.includes(id)) { this.survApply(p, p.sPick.kind, id); p.sPick = null; } }
   stepSurvBots(dt) {      // 사람 자리도 컴퓨터: 구역·보스·위험 피하기·정수·구슬·몬스터 사냥은 여기서, 나머지 싸움은 엔진 AI가 함
     for (const p of this.players) { if (!p.alive || (this.human0 && p.idx === 0)) continue; if (!this.survOverride(p, dt)) this.ai(p, dt); }      // human0: 0번은 사람이 직접 조작
   }
