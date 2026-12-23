@@ -562,7 +562,7 @@ class Game {
     if (sp && basic && sp.ch.vamp && sp !== t && a > 0) sp.hp = Math.min(sp.maxHp, sp.hp + a * sp.ch.vamp);      // 흡혈
     if (o && o.stun) { t.stun = Math.max(t.stun, o.stun); t.charge = null; t.cnt = null; }
     if (o && o.slowT) { t.slowT = Math.max(t.slowT, o.slowT); t.slowMul = o.slowMul != null ? o.slowMul : 0.5; }
-    this.ev.push({ k: 'hit', x: t.x, y: t.y - 8, d: Math.round(dmg * (this.otOn() ? OT_DMG_MUL : 1) * (t.drT > 0 ? 1 - t.dr : 1) * lawMul * (t.ch.dmgIn || 1) * (this.vulnOn(t) ? 1.15 : 1)), to: t.idx, au: o && o.au ? 1 : 0 });      // au: 증강 스킬·궁극기 피해(노란 숫자)
+    this.ev.push({ k: 'hit', x: t.x, y: t.y - 8, d: Math.round(dmg * (this.otOn() ? OT_DMG_MUL : 1) * (t.drT > 0 ? 1 - t.dr : 1) * lawMul * (t.ch.dmgIn || 1) * (this.vulnOn(t) ? 1.15 : 1)), to: t.idx, ...(t.mon ? { mon: 1, mx: t.x, my: t.y, ang: sp && sp !== t ? Math.atan2(t.y - sp.y, t.x - sp.x) : 0, y: t.y - t.r - 56 } : {}), au: o && o.au ? 1 : 0 });      // au: 증강 스킬·궁극기 피해(노란 숫자)
     return true;
   }
 
@@ -1439,8 +1439,9 @@ class Game {
   mkMon(k, x, y) { const D = SV_STAT[k]; return { mon: true, dashT: 0, inv: 0, stl: 0, slowT: 0, slowMul: 1, sil: 0, shield: 0, shieldT: 0, dr: 0, drT: 0, haste: 0, hasteMul: 1, cnt: null, guard: null, charge: null, k, x, y, hx: x, hy: y, hp: D.hp, max: D.hp, r: D.r, alive: true, idx: -1, team: -1, ch: {}, aggro: null, cd: 1 + Math.random(), bcd: 0, st: null, t: 0, stun: 0, kb: null, fl: 0, respawn: -1, ph: Math.random() * 6, hand: 0, rk: null, busy: 0, kx: 0 }; }
   otOn() { return !this.surv && this.fightT > OT_START; }      // 서든데스(피해 2배)는 서바이벌에 없음
   monHit(m, src) {      // 몬스터가 맞았을 때: 깜빡임·넉백·사람을 어그로
-    m.fl = 0.13;
-    const kb = { slime: 22, golem: 10 }[m.k] || 0;
+    m.fl = 0.16;
+    const kb = { slime: 22, golem: 12 }[m.k] || 0;
+    if (src && Number.isFinite(src.x) && Number.isFinite(src.y)) { const dx = m.x - src.x, dy = m.y - src.y, l = Math.hypot(dx, dy) || 1, rc = { flower: 11, boss: 4 }[m.k] || 0; if (rc) m.rc = { x: dx / l * rc, y: dy / l * rc, t: 0.14 }; }      // 위치는 그대로, 그림만 살짝 튕김
     if (kb && src && Number.isFinite(src.x) && Number.isFinite(src.y)) { const dx = m.x - src.x, dy = m.y - src.y, l = Math.hypot(dx, dy) || 1; m.kb = { vx: dx / l * kb / 0.12, vy: dy / l * kb / 0.12, t: 0.12 }; }
     if (src && !src.mon) m.aggro = src;
   }
@@ -1472,6 +1473,7 @@ class Game {
     if (m.kb && m.kb.vx !== undefined) { m.x += m.kb.vx * dt; m.y += m.kb.vy * dt; if ((m.kb.t -= dt) <= 0) m.kb = null; }
     else if (m.kb) { const k = m.kb, sp = (k.speed || 0) * (k.ease && k.tot ? Math.max(0, k.left / k.tot) * 2 : 1); m.x += k.dx * sp * dt; m.y += k.dy * sp * dt; if ((k.left -= dt) <= 0 || !Number.isFinite(m.x + m.y)) { m.kb = null; if (!Number.isFinite(m.x + m.y)) { m.x = m.hx; m.y = m.hy; } } }      // 스킬 넉백(사람용 형식)
     if (m.fl > 0) m.fl -= dt;
+    if (m.rc && (m.rc.t -= dt) <= 0) m.rc = null;
     if (m.stun > 0) { m.stun -= dt; return; }
     const le = SV_STAT[m.k].le, home = Math.hypot(m.x - m.hx, m.y - m.hy);
     if (m.aggro && (!m.aggro.alive || Math.hypot(m.aggro.x - m.hx, m.aggro.y - m.hy) > le + 180)) m.aggro = null;
