@@ -1181,7 +1181,8 @@ class Game {
     p.histT += dt; if (p.histT >= 0.1) { p.histT -= 0.1; p.hist.push({ x: p.x, y: p.y, hp: p.hp }); if (p.hist.length > 20) p.hist.shift(); }
   }
   stepPlayer(p, dt) {
-    const e = this.foe(p);
+    let e = this.foe(p);
+    if (this.surv) { let bd = 1e9; for (const q of this.foes(p)) if (q.alive) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; e = q; } } }      // 서바이벌: 평타 사거리·방향은 가장 가까운 사람·몬스터·보스 기준
     if (p.ch.ninjutsu && p.nin > 0) { p.ninT -= dt; if ((p.ninT <= 0 && !p.ch.nForm) || !p.alive) { p.nin = 0; p.ninT = 0; } if (p.ch.nForm && p.ninT < 0) p.ninT = 0; }      // 궁극의 형태: 인술 스택이 사라지지 않음
     p.atkCd -= dt; p.dashCd -= dt; p.inv -= dt;
     if (p.pend2) { p.pend2.t -= dt; if (p.pend2.t <= 0) { if (p.alive && !(p.stun > 0)) this.fireProj(p, p.pend2.f); p.pend2 = null; } }
@@ -1281,7 +1282,7 @@ class Game {
     // 기본공격: 버튼을 톡 누르면 1회(사거리 상관없이), 꾹 누르면 사거리 안에서 자동 반복
     if (p.alive && p.stun <= 0 && !p.charge && p.dashT <= 0 && !p.cnt && !lock && !(p.ghost > 0) && (p.atkCd <= 0 || p.adv)) {      // 강림(5스택)은 평타 쿨타임과 상관없이 바로
       const a = atkOf(p);
-      const inRange = a.type === 'melee' ? dist <= a.range + R : (dist <= a.range && this.clear(p.x, p.y, e.x, e.y, a.pass ? p.idx : null));
+      const inRange = a.type === 'melee' ? dist <= a.range + (e.mon ? e.r : R) : (dist <= a.range && this.clear(p.x, p.y, e.x, e.y, a.pass ? p.idx : null));
       if (p.atkBuf > 0 || (!p.adv && p.atkHold && inRange)) { this.basicAttack(p); p.atkBuf = 0; }      // 강림은 누를 때만(꾹 눌러 자동으로 나가지 않음)
     }
   }
@@ -1435,12 +1436,12 @@ class Game {
     this.sfx = []; this.sProj = []; this.sDanger = [];
     for (const p of this.players) { p.sTch = 0; p.lastBy = null; p.sDead = false; p.augExtra = []; }
   }
-  mkMon(k, x, y) { const D = SV_STAT[k]; return { mon: true, k, x, y, hx: x, hy: y, hp: D.hp, max: D.hp, r: D.r, alive: true, idx: -1, team: -1, ch: {}, aggro: null, cd: 1 + Math.random(), bcd: 0, st: null, t: 0, stun: 0, kb: null, fl: 0, respawn: -1, ph: Math.random() * 6, hand: 0, rk: null, busy: 0, kx: 0 }; }
+  mkMon(k, x, y) { const D = SV_STAT[k]; return { mon: true, dashT: 0, inv: 0, stl: 0, slowT: 0, slowMul: 1, sil: 0, shield: 0, shieldT: 0, dr: 0, drT: 0, haste: 0, hasteMul: 1, cnt: null, guard: null, charge: null, k, x, y, hx: x, hy: y, hp: D.hp, max: D.hp, r: D.r, alive: true, idx: -1, team: -1, ch: {}, aggro: null, cd: 1 + Math.random(), bcd: 0, st: null, t: 0, stun: 0, kb: null, fl: 0, respawn: -1, ph: Math.random() * 6, hand: 0, rk: null, busy: 0, kx: 0 }; }
   otOn() { return !this.surv && this.fightT > OT_START; }      // 서든데스(피해 2배)는 서바이벌에 없음
   monHit(m, src) {      // 몬스터가 맞았을 때: 깜빡임·넉백·사람을 어그로
     m.fl = 0.13;
     const kb = { slime: 22, golem: 10 }[m.k] || 0;
-    if (kb && src) { const dx = m.x - src.x, dy = m.y - src.y, l = Math.hypot(dx, dy) || 1; m.kb = { vx: dx / l * kb / 0.12, vy: dy / l * kb / 0.12, t: 0.12 }; }
+    if (kb && src && Number.isFinite(src.x) && Number.isFinite(src.y)) { const dx = m.x - src.x, dy = m.y - src.y, l = Math.hypot(dx, dy) || 1; m.kb = { vx: dx / l * kb / 0.12, vy: dy / l * kb / 0.12, t: 0.12 }; }
     if (src && !src.mon) m.aggro = src;
   }
   monTo(m, x, y) { const dx = x - SURV_C, dy = y - SURV_C, d = Math.hypot(dx, dy), lim = SURV_C - m.r; if (d > lim) { x = SURV_C + dx / d * lim; y = SURV_C + dy / d * lim; } m.x = x; m.y = y; }
@@ -1467,7 +1468,9 @@ class Game {
   }
   monAI(m, dt, P) {
     m.t += dt;      // 슬라임(닿으면 피해), 포자꽃(원거리 3연사 + 근접 깨물기), 골렘(내려찍기)
-    if (m.kb) { m.x += m.kb.vx * dt; m.y += m.kb.vy * dt; if ((m.kb.t -= dt) <= 0) m.kb = null; }
+    if (m.kb && (m.k === 'boss' || m.k === 'flower')) m.kb = null;      // 보스·포자꽃은 밀리지 않음
+    if (m.kb && m.kb.vx !== undefined) { m.x += m.kb.vx * dt; m.y += m.kb.vy * dt; if ((m.kb.t -= dt) <= 0) m.kb = null; }
+    else if (m.kb) { const k = m.kb, sp = (k.speed || 0) * (k.ease && k.tot ? Math.max(0, k.left / k.tot) * 2 : 1); m.x += k.dx * sp * dt; m.y += k.dy * sp * dt; if ((k.left -= dt) <= 0 || !Number.isFinite(m.x + m.y)) { m.kb = null; if (!Number.isFinite(m.x + m.y)) { m.x = m.hx; m.y = m.hy; } } }      // 스킬 넉백(사람용 형식)
     if (m.fl > 0) m.fl -= dt;
     if (m.stun > 0) { m.stun -= dt; return; }
     const le = SV_STAT[m.k].le, home = Math.hypot(m.x - m.hx, m.y - m.hy);
@@ -1767,7 +1770,7 @@ class Game {
       if (!dead) for (const t of FO) {
         if (dead) break;
         if (t.alive && t.dashT <= 0 && t.inv <= 0 && !((b.pierce || b.torn || b.carry) && b.hs && b.hs.has(t.idx)) && !(t.stl > 0 && b.basic)) {      // 은신 중엔 기본공격 투사체에 맞지 않음
-          const dx = t.x - b.x, dy = t.y - b.y, rr = R + b.r;
+          const dx = t.x - b.x, dy = t.y - b.y, rr = (t.mon ? t.r : R) + b.r;
           let touch;
           if (b.carry) { const sp = Math.hypot(b.vx, b.vy) || 1, ux = b.vx / sp, uy = b.vy / sp, al = dx * ux + dy * uy, pe = Math.abs(-dx * uy + dy * ux); touch = al <= 10 + R && al >= -130 && pe <= b.r + R; }      // 밀물: 파도 앞의 하얀 선에 닿았을 때부터 (몸통 사각형 안)
           else touch = dx * dx + dy * dy < rr * rr;
