@@ -86,6 +86,10 @@
   .vsL { color: var(--dim); font-size: 14px; margin-top: 4px; }
   .row { display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; }
   #net { background: #0a0d13f5; }
+  #home, #svHome { background: #0a0d13; z-index: 5; }
+  #nickHome { width: 230px; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: 700 16px var(--body); text-align: center; }
+  #svCode { width: 150px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: 700 15px var(--body); text-align: center; }
+  #home .row .btn { padding: 14px 40px; font-size: 20px; }
   .netbox { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 300px; }
   #btnSet { justify-self: end; background: none; border: 1px solid var(--line); border-radius: 12px; color: var(--fg); font: 900 17px var(--body); padding: 10px 20px; cursor: pointer; }
   #setOv { position: absolute; inset: 0; z-index: 7; background: #05070b99; border-radius: 10px; overflow: hidden; }
@@ -230,14 +234,29 @@
 
     <div id="menu" class="panel">
       <div id="menuHead">
-        <div><h1 class="logo"><span class="a">증강</span> <span class="b">아레나</span></h1><p class="tag" style="font-size:13px">캐릭터를 고르고 대전 방식을 선택하세요</p></div>
+        <div><h1 class="logo"><span class="a">증강</span> <span class="b">아레나</span></h1><p class="tag" style="font-size:13px">캐릭터를 고르고 완료를 누르세요</p></div>
         <button type="button" id="btnAug">✨ 증강</button>
         <button type="button" id="btnSet">설정</button>
       </div>
       <div id="menuMain"><div class="chars" id="chars"></div><div class="info" id="info"></div></div>
-      <div class="row"><button class="btn" id="btnStart">컴퓨터 대전</button><button class="btn" id="btnSurv">⚔ 서바이벌</button><button class="btn blue" id="btnOnline">🌐 온라인 대전</button><button class="btn ghost" id="btnRand">🎲 랜덤</button></div>
+      <div class="row"><button class="btn ghost" id="btnRoomBack">← 뒤로</button><button class="btn" id="btnDone">완료</button><button class="btn ghost" id="btnRand">🎲 랜덤</button><span hidden><button id="btnStart"></button><button id="btnSurv"></button><button id="btnOnline"></button></span></div>
       <div class="note" id="verTag" style="font-size:11px;opacity:.7"></div>
       <div id="portraitHint">화면을 가로로 돌리면 더 넓게 플레이할 수 있어요</div>
+    <div id="home" class="panel">
+      <h1 class="logo"><span class="a">증강</span> <span class="b">아레나</span></h1>
+      <input id="nickHome" maxlength="8" placeholder="닉네임 (최대 8글자)" autocomplete="off" spellcheck="false">
+      <div class="row"><button class="btn" id="btnHomeSurv">⚔ 서바이벌</button><button class="btn blue" id="btnHomeVs">🌐 대전</button></div>
+      <div class="row"><button type="button" class="btn ghost" id="btnHomeSet">설정</button></div>
+    </div>
+
+    <div id="svHome" class="panel" hidden>
+      <h2 class="vsT">⚔ 서바이벌</h2>
+      <p id="svMsg" class="tag">8명 중 마지막까지 살아남으세요. 빈 자리는 AI가 채워요.</p>
+      <div class="row"><button class="btn" id="btnSvCreate">방 만들기</button></div>
+      <div class="row"><input id="svCode" maxlength="4" placeholder="방 코드 4글자" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="btn ghost" id="btnSvJoin">참여하기</button></div>
+      <div class="row"><button class="btn ghost" id="btnSvBack">뒤로</button></div>
+    </div>
+
       <div id="noticeOv" hidden><div class="nbox"><div class="nh">📢 업데이트 안내 <small>v113</small></div><ul><li><b>✨ 증강 추가</b></li><li><b>🛠️ 이미지 2개로 보이는 문제 개선</b></li></ul><button type="button" class="btn" id="btnNoticeOk">확인</button></div></div>
       <div id="setOv" hidden><div class="sdr" role="dialog" aria-label="설정">
         <div class="sh"><b>설정</b><button type="button" class="btn ghost" id="btnSetX" aria-label="닫기">✕</button></div>
@@ -277,10 +296,10 @@
     </div>
 
     <div id="net" class="panel" hidden>
-      <h2 style="margin:0">🌐 온라인 대전</h2>
+      <h2 style="margin:0">🌐 대전</h2>
       <p id="netMsg" class="tag"></p>
       <div id="netBtns" class="netbox">
-        <div class="row"><button class="btn" id="btnHost">1v1 방 만들기</button><button class="btn blue" id="btnHost2">2v2 방 만들기</button></div>
+        <div class="row"><button class="btn blue" id="btnHost2">2대2 방 만들기</button><button class="btn" id="btnHost">1대1 방 만들기</button></div>
         <div class="row" style="gap:10px;align-items:center"><span class="tag">✨ 내가 만드는 방의 증강</span><div class="seg" id="augSegN" role="group" aria-label="방 증강"><button data-a="1" aria-pressed="true">켜기</button><button data-a="0" aria-pressed="false">끄기</button></div></div>
         <div class="row"><input id="joinCode" maxlength="4" placeholder="방 코드 4글자" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="btn ghost" id="btnJoin">입장</button></div>
         <div class="tag" style="margin-top:4px">열린 방</div>
@@ -2544,6 +2563,23 @@ function survStart() {      // 서바이벌: 내 캐릭터(직접 조작) + 무�
 $('btnSurv').onclick = survStart;
 $('btnVsGo').onclick = startGame;
 $('btnVsBack').onclick = () => { $('vs').hidden = true; $('menu').hidden = false; };
+
+// ── 시작 화면 · 방 흐름: 홈(닉네임·서바이벌/대전) → 방 만들기/참여 → 캐릭터 고르고 [완료]
+let roomPending = null, roomBack = null;
+function showHome() { $('menu').hidden = false; $('home').hidden = false; $('svHome').hidden = true; $('vs').hidden = true; $('net').hidden = true; roomPending = roomBack = null; $('nickHome').value = myNick; }
+function toPick(onDone, onBack) {      // 캐릭터 고르는 화면(예전 메뉴)을 열고, [완료]를 누르면 onDone 실행
+  roomPending = onDone; roomBack = onBack; $('home').hidden = true; $('svHome').hidden = true; $('menu').hidden = false; $('net').hidden = true; $('vs').hidden = true;
+}
+$('btnDone').onclick = () => { if (isLocked(selKey)) return; resolveMy(); const f = roomPending; roomPending = null; if (f) f(); };
+$('btnRoomBack').onclick = () => { const f = roomBack; roomBack = roomPending = null; if (f) f(); else showHome(); };
+function initHomeNick() { const ni = $('nickHome'); ni.value = myNick; ni.addEventListener('input', () => { myNick = ni.value.trim().slice(0, 8); const n2 = $('nick'); if (n2) n2.value = myNick; try { localStorage.setItem('aa_nick', myNick); } catch (e) { /* 무시 */ } }); }
+$('btnHomeSet').onclick = () => $('btnSet').click();
+$('btnHomeSurv').onclick = () => { $('home').hidden = true; $('svHome').hidden = false; };
+$('btnSvBack').onclick = showHome;
+const svBack = () => { $('menu').hidden = false; $('home').hidden = true; $('svHome').hidden = false; };
+$('btnSvCreate').onclick = () => toPick(() => survStart(), svBack);
+$('btnSvJoin').onclick = () => { const c = $('svCode').value.trim().toLowerCase(); $('svMsg').textContent = /^[a-z0-9]{4}$/.test(c) ? '서바이벌 온라인 방은 아직 준비 중이에요. 지금은 방 만들기로 혼자 AI와 즐겨 보세요.' : '방 코드는 4글자예요.'; };
+$('btnHomeVs').onclick = async () => { $('menu').hidden = true; await openNetPanel(true); };
 function rematch(rand) {
   if (game && game.surv) { survStart(); return; }      // 서바이벌은 매번 새로 시작 (상대는 다시 무작위)
   if (net.role === 'host') { net.hostRm = true; $('btnAgain').textContent = '상대 대기 중…'; $('btnAgainR').hidden = true; if (net.guestRm) hostRematch(); return; }
@@ -2566,7 +2602,7 @@ let paused = false;
 function setPause(p) { paused = !!p && !!game; $('pauseOv').hidden = !paused; if (paused) resetTouch(); }
 $('btnPause').onclick = () => setPause(true); $('btnResume').onclick = () => setPause(false);
 $('btnQuit2').onclick = () => { setPause(false); $('btnMenu').onclick(); };      // 나가기: 캐릭터 선택 화면으로
-$('btnMenu').onclick = () => { paused = false; $('pauseOv').hidden = true; if (net.role !== 'none') netLeave(); setEndMode(); scene = 'menu'; game = null; $('end').hidden = true; $('menu').hidden = false; ctl.hidden = true; resetTouch(); };
+$('btnMenu').onclick = () => { paused = false; $('pauseOv').hidden = true; if (net.role !== 'none') netLeave(); setEndMode(); scene = 'menu'; game = null; $('end').hidden = true; showHome(); ctl.hidden = true; resetTouch(); };
 
 // 입력: 조이스틱과 화면 버튼만 사용 (키보드 조작 없음: 방 코드 입력과 충돌하지 않도록)
 // 입력: 터치/펜/마우스. 포인터 이벤트와 터치 이벤트를 둘 다 받아서(기기에 따라 한쪽만 오는 경우 대비) 같은 손가락의 중복 입력은 걸러냄.
@@ -4084,6 +4120,7 @@ function drawAimPreview() {
 let myNick = '';
 try { myNick = (localStorage.getItem('aa_nick') || '').slice(0, 8); } catch (e) { /* 무시 */ }
 { const ni = document.getElementById('nick'); if (ni) { ni.value = myNick; ni.addEventListener('input', () => { myNick = ni.value.trim().slice(0, 8); try { localStorage.setItem('aa_nick', myNick); } catch (e) { /* 무시 */ } }); } }
+initHomeNick();
 const hpTrail = {};      // 체력바 뒤의 하얀 잔상 바: 피해마다 그 피해를 받은 지 0.5초 뒤에 줄어듦 (연속으로 맞아도 기다림이 늘어나지 않음)
 function trailOf(p) {
   const now = performance.now();
@@ -4440,12 +4477,11 @@ function renderRooms() {
     const c = CHARS[p.presence.c], b = document.createElement('button'); b.type = 'button'; b.className = 'room';
     const q2 = p.presence.m === 2;
     b.textContent = (q2 ? '2v2 ' : '1v1 ') + '방 ' + p.presence.o.toUpperCase() + (p.presence.hn ? ' · ' + String(p.presence.hn).slice(0, 8) : '') + ' · ' + (q2 ? (p.presence.n || 1) + '/4명' : (p.presence.rnd ? '🎲 랜덤' : c ? menuIc(c.id) + ' ' + c.name : '?')) + (p.presence.ag ? ' · ✨증강' : '') + (p.presence.v !== BUILD ? ' (버전 다름)' : '');
-    b.onclick = () => (q2 ? netJoin2(p.presence.o) : netJoin(p.presence.o)); box.appendChild(b);
+    b.onclick = () => joinVia(q2 ? () => netJoin2(p.presence.o) : () => netJoin(p.presence.o)); box.appendChild(b);
   }
 }
-async function openNetPanel() {
-  if (isLocked(selKey)) return;
-  resolveMy();
+async function openNetPanel(fromHome) {
+  if (!fromHome) { if (isLocked(selKey)) return; resolveMy(); }
   $('menu').hidden = true; $('net').hidden = false; $('netHost').hidden = true; $('netBtns').hidden = false; $('btnReload').hidden = true;
   netMsg('온라인에 연결하는 중…');
   const r = await netBoot();
@@ -4453,11 +4489,14 @@ async function openNetPanel() {
   netMsg('방을 만들거나, 친구가 만든 방에 들어가세요. 두 사람이 같은 링크를 열고 있어야 해요.'); renderRooms();
 }
 $('btnOnline').onclick = openNetPanel;
-$('btnNetBack').onclick = () => { netLeave(); $('net').hidden = true; $('menu').hidden = false; };
+$('btnNetBack').onclick = () => { netLeave(); showHome(); };
 $('btnReload').onclick = () => location.reload();
-$('btnHost').onclick = netHost;
-$('btnHost2').onclick = netHost2;
-$('btnJoin').onclick = () => { const c = $('joinCode').value.trim().toLowerCase(); if (!/^[a-z0-9]{4}$/.test(c)) { netMsg('방 코드는 4글자예요.', true); return; } const pr = net.room && net.room.peers().find(p => !p.isMe && p.presence && p.presence.o === c); if (pr && pr.presence.m === 2) netJoin2(c); else netJoin(c); };
+const netBack = () => { $('menu').hidden = true; $('net').hidden = false; };
+const joinVia = fn => toPick(() => { $('menu').hidden = true; $('net').hidden = false; fn(); }, netBack);
+const viaPick = fn => () => toPick(() => { $('menu').hidden = true; $('net').hidden = false; fn(); }, netBack);
+$('btnHost').onclick = viaPick(netHost);
+$('btnHost2').onclick = viaPick(netHost2);
+$('btnJoin').onclick = () => { const c = $('joinCode').value.trim().toLowerCase(); if (!/^[a-z0-9]{4}$/.test(c)) { netMsg('방 코드는 4글자예요.', true); return; } const pr = net.room && net.room.peers().find(p => !p.isMe && p.presence && p.presence.o === c); joinVia(pr && pr.presence.m === 2 ? () => netJoin2(c) : () => netJoin(c)); };
 
 function netLeave() {
   pingTag(false); net.pingT = 0;
