@@ -28,7 +28,10 @@ let WALLS = MAPS.basic.walls;      // 지금 계산 중인 게임의 벽 (Game.u
 const SPAWN = [{ x: 90, y: 270 }, { x: 870, y: 270 }];
 const SPAWN4 = [{ x: 90, y: 180 }, { x: 90, y: 360 }, { x: 870, y: 180 }, { x: 870, y: 360 }];      // 2대2: 0·1번 왼쪽 팀, 2·3번 오른쪽 팀
 const SURV_SIZE = 2300, SURV_C = SURV_SIZE / 2, SURV_R = 850;      // 서바이벌 맵: 한 변 2300 (원형 구역은 2단계에서)
-const SPAWN8 = Array.from({ length: 8 }, (_, i) => ({ x: SURV_C + SURV_R * Math.cos(i * Math.PI / 4), y: SURV_C + SURV_R * Math.sin(i * Math.PI / 4) }));      // 8명: 원형으로 둘러싸기
+// 서바이벌 맵 (맵 편집기에서 '내보내기'한 코드를 여기에 붙여 넣으면 바뀝니다): walls=벽(rock 바위·tree 나무), grass=풀(들어가면 은신), pond=웅덩이(둔화), starts=시작 위치 8곳
+const SURV_MAP = {"v":1,"walls":[{"x":1301,"y":512,"w":90,"h":110,"k":"rock"},{"x":1384,"y":378,"w":116,"h":92,"k":"rock"},{"x":648,"y":788,"w":68,"h":93,"k":"rock"},{"x":758,"y":793,"w":96,"h":76,"k":"rock"},{"x":1254,"y":1593,"w":86,"h":96,"k":"rock"},{"x":1361,"y":1677,"w":64,"h":88,"k":"rock"},{"x":1200,"y":635,"w":70,"h":98,"k":"rock"},{"x":1161,"y":541,"w":70,"h":64,"k":"rock"},{"x":263,"y":1577,"w":73,"h":75,"k":"rock"},{"x":283,"y":1451,"w":126,"h":112,"k":"rock"},{"x":832,"y":163,"w":70,"h":109,"k":"rock"},{"x":880,"y":294,"w":74,"h":88,"k":"rock"},{"x":1487,"y":1291,"w":66,"h":70,"k":"rock"},{"x":1625,"y":1169,"w":80,"h":80,"k":"rock"},{"x":1348,"y":134,"w":91,"h":81,"k":"rock"},{"x":1386,"y":229,"w":87,"h":97,"k":"rock"},{"x":1997,"y":817,"w":76,"h":119,"k":"rock"},{"x":2103,"y":899,"w":76,"h":87,"k":"rock"},{"x":525,"y":738,"w":66,"h":67,"k":"rock"},{"x":513,"y":854,"w":78,"h":71,"k":"rock"},{"x":353,"y":806,"w":118,"h":64,"k":"rock"},{"x":913,"y":1924,"w":52,"h":52,"k":"tree"},{"x":819,"y":1849,"w":60,"h":60,"k":"tree"},{"x":762,"y":1765,"w":55,"h":55,"k":"tree"},{"x":821,"y":1960,"w":51,"h":51,"k":"tree"},{"x":768,"y":451,"w":62,"h":62,"k":"tree"},{"x":793,"y":671,"w":61,"h":61,"k":"tree"},{"x":745,"y":599,"w":64,"h":64,"k":"tree"},{"x":877,"y":660,"w":60,"h":60,"k":"tree"},{"x":738,"y":524,"w":57,"h":57,"k":"tree"},{"x":1677,"y":1416,"w":50,"h":50,"k":"tree"},{"x":1783,"y":1507,"w":57,"h":57,"k":"tree"},{"x":1686,"y":1486,"w":54,"h":54,"k":"tree"},{"x":1727,"y":1331,"w":63,"h":63,"k":"tree"},{"x":1099,"y":1503,"w":61,"h":61,"k":"tree"},{"x":1053,"y":1701,"w":52,"h":52,"k":"tree"},{"x":1123,"y":1637,"w":60,"h":60,"k":"tree"},{"x":976,"y":1690,"w":64,"h":64,"k":"tree"},{"x":330,"y":887,"w":57,"h":57,"k":"tree"},{"x":396,"y":892,"w":60,"h":60,"k":"tree"},{"x":264,"y":708,"w":58,"h":58,"k":"tree"},{"x":202,"y":714,"w":50,"h":50,"k":"tree"},{"x":1655,"y":281,"w":57,"h":57,"k":"tree"},{"x":1554,"y":225,"w":60,"h":60,"k":"tree"},{"x":1466,"y":156,"w":52,"h":52,"k":"tree"},{"x":1508,"y":353,"w":64,"h":64,"k":"tree"},{"x":2004,"y":752,"w":51,"h":51,"k":"tree"},{"x":1899,"y":645,"w":52,"h":52,"k":"tree"},{"x":1899,"y":706,"w":56,"h":56,"k":"tree"},{"x":1989,"y":624,"w":58,"h":58,"k":"tree"},{"x":1982,"y":1559,"w":61,"h":61,"k":"tree"},{"x":1982,"y":1670,"w":63,"h":63,"k":"tree"},{"x":1896,"y":1508,"w":55,"h":55,"k":"tree"},{"x":1969,"y":1475,"w":50,"h":50,"k":"tree"}],"grass":[{"x":675,"y":889,"r":106},{"x":1691,"y":1227,"r":116},{"x":896,"y":245,"r":143},{"x":1431,"y":386,"r":124},{"x":296,"y":1444,"r":139},{"x":356,"y":923,"r":102},{"x":1919,"y":744,"r":120},{"x":841,"y":1824,"r":97},{"x":1264,"y":642,"r":98}],"pond":[{"x":1898,"y":1384,"r":106},{"x":1217,"y":1448,"r":126},{"x":1500,"y":1538,"r":134},{"x":1019,"y":862,"r":136},{"x":1004,"y":551,"r":139}],"starts":[{"x":2000,"y":1150},{"x":1751,"y":1751},{"x":1150,"y":2000},{"x":549,"y":1751},{"x":300,"y":1150},{"x":549,"y":549},{"x":1150,"y":300},{"x":1751,"y":549}]};
+const svIn = (L, x, y, pad = 0) => { for (const q of L) if ((x - q.x) * (x - q.x) + (y - q.y) * (y - q.y) < (q.r + pad) * (q.r + pad)) return true; return false; };
+const SPAWN8 = SURV_MAP.starts && SURV_MAP.starts.length === 8 ? SURV_MAP.starts : Array.from({ length: 8 }, (_, i) => ({ x: SURV_C + SURV_R * Math.cos(i * Math.PI / 4), y: SURV_C + SURV_R * Math.sin(i * Math.PI / 4) }));      // 8명: 원형으로 둘러싸기
 // 서바이벌 몬스터·보스·구역 (미리보기 값 그대로, 좌표는 2300 맵 기준으로 옮김)
 const SV_TAU = Math.PI * 2, SV_EO = t => 1 - (1 - t) ** 3;
 const SV_ZS = [[40, 950], [60, 770], [80, 600], [100, 440], [120, 290], [140, 120]];      // 안전 구역 축소: [시작 시각, 반지름], 20초마다 (보스가 살아 있는 동안 멈춤)
@@ -36,9 +39,9 @@ const SV_HPUP = { stat: 10, skill: 15, ult: 25 };      // 증강 하나를 얻�
 const SV_BOSS_T = 100;      // 보스 등장 1분 40초
 const SV_STAT = { slime: { hp: 200, r: 26, le: 240, respawn: 30 }, flower: { hp: 160, r: 26, le: 220, respawn: 40 }, golem: { hp: 320, r: 38, le: 280, respawn: 60 }, boss: { hp: 600, r: 66, le: 1e9, respawn: 0 } };      // le: 자리에서 이만큼까지만 쫓아옴
 const SV_MONS = [
-  ...[[790, 1070], [1490, 1070], [910, 1530], [1390, 1530], [490, 970], [1810, 970], [1290, 810], [950, 370], [1350, 1930], [270, 1370]].map(p => ({ k: 'slime', x: p[0], y: p[1] })),
-  ...[[670, 1250], [1630, 1250], [570, 510], [1730, 1790]].map(p => ({ k: 'flower', x: p[0], y: p[1] })),
-  ...[[750, 1590], [1550, 710], [1150, 130], [1150, 2170]].map(p => ({ k: 'golem', x: p[0], y: p[1] }))];
+  ...[[790, 1070], [1490, 1070], [910, 1530], [1810, 970], [1350, 1930]].map(p => ({ k: 'slime', x: p[0], y: p[1] })),
+  ...[[670, 1250], [1730, 1790]].map(p => ({ k: 'flower', x: p[0], y: p[1] })),
+  ...[[750, 1590], [1550, 710], [1150, 130], [1150, 2170]].map(p => ({ k: 'golem', x: p[0], y: p[1] }))];      // 슬라임 5 · 포자꽃 2 · 골렘 4
 const SV_ESS0 = [{ x: 890, y: 1310 }, { x: 1370, y: 930 }];      // 시작할 때 있는 정수 2개
 
 // ─────────────────────────────────────────────────────────────
@@ -403,7 +406,7 @@ class Game {
     this.surv = !!(chars && chars.length === 8);      // 서바이벌: 8명 각자 한 팀, 전원 컴퓨터, 마지막 생존자가 승리
     setWorld(this.surv ? SURV_SIZE : 960, this.surv ? SURV_SIZE : 540);
     this.setMap(mapId);
-    if (this.surv) { this.baseWalls = []; this.walls = []; WALLS = []; }      // 임시: 서바이벌 맵 벽은 4단계에서 편집기 맵으로 교체
+    if (this.surv) { this.baseWalls = SURV_MAP.walls; this.walls = this.baseWalls; WALLS = this.walls; }      // 서바이벌 맵의 벽(바위·나무)
     this.quad = !!(chars && chars.length === 4);      // 2대2: chars = 4명의 캐릭터(0·1번이 한 팀, 2·3번이 다른 팀)
     this.players = this.surv ? chars.map((c, i) => { const p = mkPlayer(i, c); p.team = i; return p; })
       : this.quad ? chars.map((c, i) => { const p = mkPlayer(i, c); p.team = i < 2 ? 0 : 1; return p; }) : [mkPlayer(0, myChar), mkPlayer(1, aiChar)];
@@ -547,6 +550,7 @@ class Game {
 
   dealDamage(src, t, dmg, o) {
     if (!t.alive || t.dashT > 0 || t.inv > 0) return false;
+    if (this.surv && !t.mon) { t.grRv = 1.5; if (t.stl > 0 && t.stlI < 0) t.stl = 0; }
     if (t.cnt && src !== t) { this.blockedBy(t); return false; }      // 반격 중에는 어떤 공격(방향·거리 상관없이)도 막음
     const sp = src && src.ch ? src : null, basic = !!((o && o.basic) || (sp && this._basic === sp));
     if (sp && sp !== t && sp.cBonus > 0) { dmg += sp.cBonus; sp.cBonus = 0; }      // 반격(전사): 막아 둔 추가 피해
@@ -581,6 +585,7 @@ class Game {
     this.fx.push({ k: 'ring', x: t.x, y: t.y, r: 34, life: 0.2, max: 0.2, col: '#ffffff' });
   }
   endStealth(p) {      // 은신이 끝나거나 풀리면 그때부터 스킬 쿨타임이 돎
+    if (p.stl > 0 && p.stlI < 0) p.grRv = 1.5;      // 풀숲 은신은 공격·피격하면 잠깐 풀림
     if (p.stl > 0 || p.stlI >= 0) { p.stl = 0; if (p.stlI >= 0) p.skCd[p.stlI] = p.ch.skills[p.stlI].cd; p.stlI = -1; if (p.ch.shadowAtk) p.shadowB = 1; }      // 그림자 일격: 은신에서 나온 첫 평타 강화
   }
   fireProj(p, f, ang) {
@@ -1195,7 +1200,7 @@ class Game {
     for (let i = 0; i < 3; i++) p.skCd[i] = Math.max(0, p.skCd[i] - dt / (p.ch.cdMul || 1));      // 집중: 쿨타임 10% 빠르게
     if (p.stl > 0) {
       p.stl -= dt;
-      if (p.stl <= 0) this.endStealth(p); else p.skCd[p.stlI] = p.ch.skills[p.stlI].cd + p.stl;      // 은신 중엔 쿨타임이 멈춰 있다가 끝나면 9초부터
+      if (p.stl <= 0) this.endStealth(p); else if (p.stlI >= 0) p.skCd[p.stlI] = p.ch.skills[p.stlI].cd + p.stl;      // 은신 중엔 쿨타임이 멈춰 있다가 끝나면 9초부터
     }
     if (p.cnt) {
       p.cnt.t -= dt;
@@ -1257,7 +1262,7 @@ class Game {
     else if (p.stun <= 0) {
       let mx = p.inp.mx, my = p.inp.my; const ml = Math.hypot(mx, my);
       if (ml > 1) { mx /= ml; my /= ml; }
-      const sp = p.ch.speed * (p.slowT > 0 ? p.slowMul : 1) * (p.haste > 0 ? p.hasteMul : 1) * (p.stl > 0 ? STL_MUL : 1) * (this.map.speedMul || 1) * (p.ch.ninjutsu && p.nin ? 1 + p.ch.ninjutsu.spd * p.nin : 1);
+      const sp = p.ch.speed * (p.slowT > 0 ? p.slowMul : 1) * (p.haste > 0 ? p.hasteMul : 1) * (p.stl > 0 ? STL_MUL : 1) * (p.inPond ? 0.55 : 1) * (this.map.speedMul || 1) * (p.ch.ninjutsu && p.nin ? 1 + p.ch.ninjutsu.spd * p.nin : 1);
       vx = mx * sp; vy = my * sp;
     }
     p.vx = vx; p.vy = vy;
@@ -1435,8 +1440,8 @@ class Game {
     this.zone = { x: C, y: C, r: C, from: C, to: C, st: -1, s: 0, zt: 0, dt: 0 };
     this.mons = SV_MONS.map(m => this.mkMon(m.k, m.x, m.y));
     this.boss = null; this.sOrb = []; this.sEss = SV_ESS0.map(e => ({ x: e.x, y: e.y, t: Math.random() * 3, drop: false, gone: false })); this.sEssT = 0;
-    this.sfx = []; this.sProj = []; this.sDanger = [];
-    for (const p of this.players) { p.sTch = 0; p.lastBy = null; p.sDead = false; p.augExtra = []; p.svHp = 0; p.sPick = null; p.sQ = []; }
+    this.sfx = []; this.sProj = []; this.sDanger = []; this.stones = [];
+    for (const p of this.players) { p.grRv = 0; p.inPond = false; p.inGrass = false; p.sTch = 0; p.lastBy = null; p.sDead = false; p.augExtra = []; p.svHp = 0; p.sPick = null; p.sQ = []; }
   }
   mkMon(k, x, y) { const D = SV_STAT[k]; return { mon: true, dashT: 0, inv: 0, stl: 0, slowT: 0, slowMul: 1, sil: 0, shield: 0, shieldT: 0, dr: 0, drT: 0, haste: 0, hasteMul: 1, cnt: null, guard: null, charge: null, k, x, y, hx: x, hy: y, hp: D.hp, max: D.hp, r: D.r, alive: true, idx: -1, team: -1, ch: {}, aggro: null, cd: 1 + Math.random(), bcd: 0, st: null, t: 0, stun: 0, kb: null, fl: 0, respawn: -1, ph: Math.random() * 6, hand: 0, rk: null, busy: 0, kx: 0 }; }
   otOn() { return !this.surv && this.fightT > OT_START; }      // 서든데스(피해 2배)는 서바이벌에 없음
@@ -1447,8 +1452,8 @@ class Game {
     if (kb && src && Number.isFinite(src.x) && Number.isFinite(src.y)) { const dx = m.x - src.x, dy = m.y - src.y, l = Math.hypot(dx, dy) || 1; m.kb = { vx: dx / l * kb / 0.12, vy: dy / l * kb / 0.12, t: 0.12 }; }
     if (src && !src.mon) m.aggro = src;
   }
-  monTo(m, x, y) { const dx = x - SURV_C, dy = y - SURV_C, d = Math.hypot(dx, dy), lim = SURV_C - m.r; if (d > lim) { x = SURV_C + dx / d * lim; y = SURV_C + dy / d * lim; } m.x = x; m.y = y; }
-  monMove(m, dx, dy) { this.monTo(m, m.x + dx, m.y + dy); }
+  monTo(m, x, y) { const dx = x - SURV_C, dy = y - SURV_C, d = Math.hypot(dx, dy), lim = SURV_C - m.r; if (d > lim) { x = SURV_C + dx / d * lim; y = SURV_C + dy / d * lim; } m.x = x; m.y = y; if (m.k !== 'boss') for (const w of this.walls) resolveCircleRect(m, m.r, w); }
+  monMove(m, dx, dy) { const sl = m.k !== 'boss' && svIn(SURV_MAP.pond, m.x, m.y, -10) ? 0.55 : 1; this.monTo(m, m.x + dx * sl, m.y + dy * sl); }      // 웅덩이에서는 몬스터도 느려짐
   monHome(m, s) { const dx = m.hx - m.x, dy = m.hy - m.y, d = Math.hypot(dx, dy); if (d > 6) this.monMove(m, dx / d * s, dy / d * s); }
   sfxAdd(d, draw, o) { this.sfx.push(Object.assign({ t: 0, d, draw }, o || {})); }      // 예고·이펙트 (draw(c, u), upd(u), end())
   survZdps() { return 10 + 10 * Math.max(0, this.zone.st); }
@@ -1589,19 +1594,30 @@ class Game {
   stepSurv(dt) {      // 매 틱: 보스 등장 → 구역 → 몬스터 → 보스 → 죽음 → 겹침 → 투사체·구슬·정수·예고
     const P = this.players.filter(p => p.alive), Z = this.zone;
     for (const p of this.players) if (p.sTch > 0) p.sTch -= dt;
+    for (const p of this.players) {      // 웅덩이(둔화) · 풀숲(은신: 가까이 오거나 공격·피격하면 풀림)
+      if (!p.alive) continue;
+      p.inPond = svIn(SURV_MAP.pond, p.x, p.y, -8); if (p.grRv > 0) p.grRv -= dt;
+      const gr = svIn(SURV_MAP.grass, p.x, p.y, -10); p.inGrass = gr;
+      if (gr && !(p.grRv > 0) && p.stlI < 0 && !this.players.some(q => q !== p && q.alive && Math.hypot(q.x - p.x, q.y - p.y) < 120)) p.stl = Math.max(p.stl, 0.15);
+      else if (p.stl > 0 && p.stlI < 0) p.stl = 0;
+    }
     if (!this.boss && this.fightT >= SV_BOSS_T) {
+      for (const m of this.mons) if (m.alive) { this.stones.push({ m: { ...m, aggro: null, st: null, rk: m.rk }, t: 0 }); m.alive = false; m.respawn = -1; m.hp = 0; }      // 보스가 나오면 다른 몬스터는 돌로 변했다가 1초 뒤 깨져 사라짐
       const b = this.boss = this.mkMon('boss', SURV_C, SURV_C); b.hx = SURV_C; b.hy = SURV_C; b.cd = 2;
       this.ev.push({ k: 'text', x: SURV_C, y: SURV_C - 200, txt: '고대 수호자 등장!', col: '#ffd24a' });
       this.sfxAdd(0.7, (c, u) => { c.save(); c.strokeStyle = '#ffd24a'; c.lineWidth = 12 * (1 - u) + 2; c.beginPath(); c.arc(b.x, b.y, 260 * SV_EO(u), 0, SV_TAU); c.stroke(); c.restore(); });
     }
     this.stepZone(dt);
+    for (const s of this.stones) { s.t += dt; if (s.t >= 1 && !s.done) { s.done = true; this.ev.push({ k: 'shat', x: s.m.x, y: s.m.y, r: s.m.r, mk: s.m.k }); } }
+    this.stones = this.stones.filter(s => !s.done);
+    const Pm = P.filter(q => !(q.stl > 0));      // 풀숲에 숨은 사람은 몬스터가 알아채지 못함
     for (const m of this.mons) if (m.alive && m.hp <= 0) this.monDie(m);      // 죽음 판정을 먼저 (AI의 회복이 살려내지 않게)
     if (this.boss && this.boss.alive && this.boss.hp <= 0) this.monDie(this.boss);
     for (const m of this.mons) {
-      if (!m.alive) { if (m.respawn > 0 && (m.respawn -= dt) <= 0) { m.alive = true; m.hp = m.max; m.x = m.hx; m.y = m.hy; m.aggro = null; m.st = null; m.respawn = -1; } continue; }
-      this.monAI(m, dt, P);
+      if (!m.alive) { if (!this.boss && m.respawn > 0 && (m.respawn -= dt) <= 0) { m.alive = true; m.hp = m.max; m.x = m.hx; m.y = m.hy; m.aggro = null; m.st = null; m.respawn = -1; } continue; }
+      this.monAI(m, dt, Pm);
     }
-    if (this.boss && this.boss.alive) this.bossAI(this.boss, dt, P);
+    if (this.boss && this.boss.alive) { const bb = this.boss; if (bb.fl > 0) bb.fl -= dt; if (bb.rc && (bb.rc.t -= dt) <= 0) bb.rc = null; this.bossAI(bb, dt, Pm); }      // 보스도 맞은 번쩍임·반동이 시간이 지나면 끝남
     this.sepMons(P);
     for (const s of this.sProj) { s.life -= dt; s.x += s.vx * dt; s.y += s.vy * dt; if (Math.hypot(s.x - SURV_C, s.y - SURV_C) > SURV_C) s.life = 0; for (const p of this.players) if (s.life > 0 && p.alive && Math.hypot(p.x - s.x, p.y - s.y) < R + s.r) { this.dealDamage(s.src, p, s.dmg, null); s.life = 0; } }
     this.sProj = this.sProj.filter(s => s.life > 0);
@@ -1675,10 +1691,10 @@ class Game {
     if (weak) return false;      // 확실히 약한 사람만 엔진 AI가 싸움
     if (f >= 0.5) {      // 몬스터 사냥 (가장 가까운 것)
       let tg = null, bd = Infinity;
-      for (const v of this.mons) if (v.alive && D(v) < bd && Math.hypot(v.x - Z.x, v.y - Z.y) <= safeR - 60) { bd = D(v); tg = v; }
-      if (tg && bd < 420) { this.survAttack(p, tg); return true; }
+      for (const v of this.mons) { if (!v.alive || Math.hypot(v.x - Z.x, v.y - Z.y) > safeR - 60) continue; const cost = D(v) + 380 * this.players.filter(q => q !== p && q.alive && Math.hypot(q.x - v.x, q.y - v.y) < 260).length; if (cost < bd) { bd = cost; tg = v; } }      // 이미 다른 사람이 싸우는 몬스터는 피함
+      if (tg && D(tg) < 420 && bd < 700) { this.survAttack(p, tg); return true; }
     }
-    if (!p.wTx || Math.hypot(p.wTx - p.x, p.wTy - p.y) < 14 || Math.hypot(p.wTx - Z.x, p.wTy - Z.y) > safeR * 0.7) { const a = Math.random() * SV_TAU, r = Math.random() * safeR * 0.6; p.wTx = Z.x + Math.cos(a) * r; p.wTy = Z.y + Math.sin(a) * r; }
+    if (!p.wTx || Math.hypot(p.wTx - p.x, p.wTy - p.y) < 14 || Math.hypot(p.wTx - Z.x, p.wTy - Z.y) > safeR * 0.7) { const a = p.idx / 8 * SV_TAU + (Math.random() - 0.5) * 1.1, r = safeR * (0.25 + Math.random() * 0.4); p.wTx = Z.x + Math.cos(a) * r; p.wTy = Z.y + Math.sin(a) * r; }      // 각자 자기 방향으로 흩어져 떠돎
     this.survGo(p, p.wTx, p.wTy); return true;      // 할 일이 없으면 구역 안을 떠돎
   }
   survCast(p, t, d, ang) {      // 싸울 때 쓸 수 있는 스킬·궁극기를 엔진의 want로 넘김 (방어·도주형 스킬은 제외)
@@ -1698,7 +1714,20 @@ class Game {
     this.survCast(p, t, d, Math.atan2(t.y - p.y, t.x - p.x));
     if (d > reach) this.survGo(p, t.x, t.y); else { p.aim = Math.atan2(t.y - p.y, t.x - p.x); p.inp = { mx: 0, my: 0 }; if (p.atkCd <= 0) this.basicAttack(p); }
   }
-  survGo(p, x, y) { const dx = x - p.x, dy = y - p.y, l = Math.hypot(dx, dy); p.inp = l > 4 ? { mx: dx / l, my: dy / l } : { mx: 0, my: 0 }; }
+  survGo(p, x, y) {      // 목표로 이동: 다른 사람과 너무 붙지 않게 살짝 밀어내고, 벽을 돌아감
+    let dx = x - p.x, dy = y - p.y; const l = Math.hypot(dx, dy);
+    if (l <= 4) { p.inp = { mx: 0, my: 0 }; return; }
+    dx /= l; dy /= l;
+    if (l > 140) for (const q of this.players) { if (q === p || !q.alive) continue; const ex = p.x - q.x, ey = p.y - q.y, d = Math.hypot(ex, ey); if (d < 280 && d > 1) { const w = (1 - d / 280) * 0.7; dx += ex / d * w; dy += ey / d * w; } }
+    const m = Math.hypot(dx, dy) || 1; p.inp = { mx: dx / m, my: dy / m }; this.wallSteer(p);
+  }
+  wallSteer(p) {      // 앞이 벽이면 옆으로 돌아감
+    const WL = this.walls; if (!WL.length) return; const a0 = Math.atan2(p.inp.my, p.inp.mx);
+    const blocked = a => { for (const d of [40, 80]) { const x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * d; for (const w of WL) if (wallDist(w, x, y) < R + 6) return true; } return false; };
+    if (!blocked(a0)) return;
+    const s0 = p.wsd || (p.wsd = Math.random() < 0.5 ? 1 : -1);
+    for (const k of [0.6, 1.2, 1.8, 2.4]) for (const sg of [s0, -s0]) { const a = a0 + sg * k; if (!blocked(a)) { p.inp = { mx: Math.cos(a), my: Math.sin(a) }; if (sg !== s0) p.wsd = sg; return; } }
+  }
   survAway(p, v, k = 1) { const dx = p.x - v.x, dy = p.y - v.y, l = Math.hypot(dx, dy) || 1; this.survGo(p, p.x + dx / l * 200 * k, p.y + dy / l * 200 * k); }
 
   stepFight(dt) {
