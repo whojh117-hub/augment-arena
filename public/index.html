@@ -2712,13 +2712,14 @@ function inEnd(src, id, cancel) {
 addEventListener('pointerdown', e => {
   diag.p++; updateDiag();
   if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (e.target && e.target.closest && e.target.closest('#augPick')) return;      // 증강 고르는 화면은 조작 버튼으로 가로채지 않음
   if (inStart('p', e.pointerId, e.clientX, e.clientY, e.target)) { try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* 무시 */ } e.preventDefault(); }
 }, { passive: false });
 addEventListener('pointermove', e => { inMove('p', e.pointerId, e.clientX, e.clientY); });
 addEventListener('pointerup', e => { inEnd('p', e.pointerId, false); });
 addEventListener('pointercancel', e => { inEnd('p', e.pointerId, true); });
 // 터치 이벤트
-const onBar = e => e.target && e.target.closest && (e.target.closest('#gameBtns,#pauseOv') || (cfg.open && !cfg.drag && e.target.closest('#cfgBar,#cfgTab')));      // 조작 설정창의 슬라이더/버튼은 기본 동작 유지
+const onBar = e => e.target && e.target.closest && (e.target.closest('#gameBtns,#pauseOv,#augPick') || (cfg.open && !cfg.drag && e.target.closest('#cfgBar,#cfgTab')));      // 조작 설정창의 슬라이더/버튼은 기본 동작 유지
 addEventListener('touchstart', e => {
   touchMode = true; diag.t++; updateDiag();
   if (ctl.hidden || onBar(e)) return;
