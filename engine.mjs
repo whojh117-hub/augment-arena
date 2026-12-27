@@ -39,9 +39,9 @@ const SV_HPUP = { stat: 10, skill: 15, ult: 25 };      // 증강 하나를 얻�
 const SV_BOSS_T = 100;      // 보스 등장 1분 40초
 const SV_STAT = { slime: { hp: 200, r: 26, le: 240, respawn: 30 }, flower: { hp: 160, r: 26, le: 220, respawn: 40 }, golem: { hp: 320, r: 38, le: 280, respawn: 60 }, boss: { hp: 600, r: 66, le: 1e9, respawn: 0 } };      // le: 자리에서 이만큼까지만 쫓아옴
 const SV_MONS = [
-  ...[[790, 1070], [1490, 1070], [910, 1530], [1810, 970], [1350, 1930]].map(p => ({ k: 'slime', x: p[0], y: p[1] })),
-  ...[[670, 1250], [1730, 1790]].map(p => ({ k: 'flower', x: p[0], y: p[1] })),
-  ...[[750, 1590], [1550, 710], [1150, 130], [1150, 2170]].map(p => ({ k: 'golem', x: p[0], y: p[1] }))];      // 슬라임 5 · 포자꽃 2 · 골렘 4
+  ...[[790, 1070], [1490, 1070], [910, 1530], [1810, 970], [1350, 1930], [393, 742], [435, 1378], [702, 345]].map(p => ({ k: 'slime', x: p[0], y: p[1] })),
+  ...[[670, 1250], [1730, 1790], [1138, 1106]].map(p => ({ k: 'flower', x: p[0], y: p[1] })),
+  ...[[750, 1590], [1550, 710], [1150, 130], [1150, 2170]].map(p => ({ k: 'golem', x: p[0], y: p[1] }))];      // 슬라임 8 · 포자꽃 3 · 골렘 4
 const SV_ESS0 = [{ x: 890, y: 1310 }, { x: 1370, y: 930 }];      // 시작할 때 있는 정수 2개
 
 // ─────────────────────────────────────────────────────────────
@@ -319,7 +319,7 @@ function augChar(p) {
   if (has('reach') && ch.atk.type === 'melee') ch.atk.range += 10;
   if (has('strike')) ch.skDmg = 1.15;
   const f0 = i => S[i].fx[0];
-  switch (A.skill) {
+  for (const sid of (p.skList && p.skList.length ? p.skList : [A.skill])) switch (sid) {      // 서바이벌: 스킬 증강은 개수 제한 없이 쌓임(skList)
     case 'w_wide': f0(0).w = 102; break;
     case 'w_leg': f0(0).slowT = 1; f0(0).slowMul = 0.6; break;
     case 'w_will': ch.carryHp = 1; break;
@@ -371,8 +371,10 @@ function augChar(p) {
     case 'n_flash': f0(2).dist = 320; break;
     case 'n_again': ch.reSlash = 0.5; break;
   }
-  const se = A.skill && Object.values(AUG_SKILL).flat().find(a => a.id === A.skill);      // 강화한 스킬 표시(조준 금색 · 피해 숫자 노란색)
-  if (se) for (const sk of [S[se.sk], S[se.sk].alt]) if (sk) { sk.aug = 1; for (const f of sk.fx) f.au = 1; }
+  for (const sid of (p.skList && p.skList.length ? p.skList : [A.skill])) {      // 강화한 스킬 표시(조준 금색 · 피해 숫자 노란색)
+    const se = sid && Object.values(AUG_SKILL).flat().find(a => a.id === sid);
+    if (se) for (const sk of [S[se.sk], S[se.sk].alt]) if (sk) { sk.aug = 1; for (const f of sk.fx) f.au = 1; }
+  }
   if (A.ult) { ch.ult = A.ult; if (A.ult === 'x_form') ch.nForm = 1; if (A.ult === 'x_revive') ch.revive = 1; if (A.ult === 'x_mana') ch.manaOrb = 1; }
   p.ch = ch;
 }
@@ -380,7 +382,7 @@ function rndPick(arr, n) { const a = arr.slice(), out = []; while (a.length && o
 function augOffers(p, kind) {      // 카드 3장
   const id = p.ch.id;
   if (kind === 'stat') return rndPick(AUG_STAT.filter(a => !a.melee || CHARS[id].atk.type === 'melee').map(a => a.id), 3);
-  if (kind === 'skill') { const L = AUG_SKILL[id] || []; return [0, 1, 2].map(k => L.filter(a => a.sk === k)).filter(g => g.length).map(g => g[Math.floor(Math.random() * g.length)].id); }
+  if (kind === 'skill') { const own = p.skList || [], L = (AUG_SKILL[id] || []).filter(a => !own.includes(a.id)); return [0, 1, 2].map(k => L.filter(a => a.sk === k)).filter(g => g.length).map(g => g[Math.floor(Math.random() * g.length)].id); }
   return (AUG_ULT[id] || []).map(u => u.id);
 }
 const augInfo = id => AUG_STAT.find(a => a.id === id) || Object.values(AUG_SKILL).flat().find(a => a.id === id) || ULT_BY[id] || null;
@@ -1442,7 +1444,7 @@ class Game {
     this.mons = SV_MONS.map(m => this.mkMon(m.k, m.x, m.y));
     this.boss = null; this.sOrb = []; this.sEss = SV_ESS0.map(e => ({ x: e.x, y: e.y, t: Math.random() * 3, drop: false, gone: false })); this.sEssT = 0;
     this.sfx = []; this.sProj = []; this.sDanger = []; this.stones = [];
-    for (const p of this.players) { p.grRv = 0; p.inPond = false; p.inGrass = false; p.sTch = 0; p.lastBy = null; p.sDead = false; p.augExtra = []; p.svHp = 0; p.sPick = null; p.sQ = []; }
+    for (const p of this.players) { p.grRv = 0; p.inPond = false; p.inGrass = false; p.sTch = 0; p.lastBy = null; p.sDead = false; p.augExtra = []; p.skList = []; p.svHp = 0; p.sPick = null; p.sQ = []; }
   }
   mkMon(k, x, y) { const D = SV_STAT[k]; return { mon: true, dashT: 0, inv: 0, stl: 0, slowT: 0, slowMul: 1, sil: 0, shield: 0, shieldT: 0, dr: 0, drT: 0, haste: 0, hasteMul: 1, cnt: null, guard: null, charge: null, k, x, y, hx: x, hy: y, hp: D.hp, max: D.hp, r: D.r, alive: true, idx: -1, team: -1, ch: {}, aggro: null, cd: 1 + Math.random(), bcd: 0, st: null, t: 0, stun: 0, kb: null, fl: 0, respawn: -1, ph: Math.random() * 6, hand: 0, rk: null, busy: 0, kx: 0 }; }
   otOn() { return !this.surv && this.fightT > OT_START; }      // 서든데스(피해 2배)는 서바이벌에 없음
@@ -1644,7 +1646,7 @@ class Game {
       p.sDead = true;
       const k = p.lastBy;
       if (k && !k.mon && k.alive) { const gd = Math.max(0, Math.min(40, k.maxHp - k.hp)); k.hp += gd; this.ev.push({ k: 'heal', to: k.idx, d: Math.round(gd), src: 'kill', fx: p.x, fy: p.y }); }
-      const A = p.aug || {}, sN = (p.augExtra || []).length, n0 = sN + (A.skill ? 1 : 0), n = Math.round(n0 / 2), gs = [];
+      const A = p.aug || {}, sN = (p.augExtra || []).length, n0 = sN + ((p.skList || []).length || (A.skill ? 1 : 0)), n = Math.round(n0 / 2), gs = [];
       for (let i = 0; i < n; i++) gs.push(Math.random() * n0 < sN ? 'stat' : 'skill');
       if (A.ult) gs.push('ult');
       if (!gs.length) gs.push('stat');
@@ -1661,7 +1663,7 @@ class Game {
   }
   survApply(p, kind, id) {      // 증강 적용 + 증강 하나마다 최대체력 증가 (스탯 10 · 스킬 15 · 궁극기 25)
     if (!p.aug) p.aug = {};
-    if (kind === 'stat') p.augExtra = (p.augExtra || []).concat(id); else if (kind === 'skill') p.aug.skill = id; else p.aug.ult = id;
+    if (kind === 'stat') p.augExtra = (p.augExtra || []).concat(id); else if (kind === 'skill') { p.aug.skill = id; p.skList = (p.skList || []).concat(id); } else p.aug.ult = id;
     p.svHp = (p.svHp || 0) + SV_HPUP[kind];
     augChar(p);
     const nm = p.ch.hp + (p.carryHp || 0) + p.svHp; p.hp = Math.min(nm, p.hp + Math.max(0, nm - p.maxHp)); p.maxHp = nm;      // 늘어난 최대체력만큼 현재 체력도 채움
