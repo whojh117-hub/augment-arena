@@ -491,7 +491,7 @@ class Game {
     if (!D.ult && Math.max(this.score[0], this.score[1]) >= 2) return 'ult';
     return null;
   }
-  isAI(p) { return !this.remote && !this.practice && ((this.surv && !(this.human0 && p.idx === 0)) || (p.idx === 1 && !this.quad) || (p.idx === 0 && this.auto0)); }
+  isAI(p) { if (this.aiSeats && this.aiSeats.has(p.idx)) return true; return !this.remote && !this.practice && ((this.surv && !(this.human0 && p.idx === 0)) || (p.idx === 1 && !this.quad) || (p.idx === 0 && this.auto0)); }
   beginAug(k) {
     this.ph = 'aug'; this.augK = k; this.timer = this.augLim || 0;
     this.bullets = []; this.zones = []; this.pools = []; this.minions = []; this.pw = []; this.rebuildWalls(); this.tq = [];
@@ -1734,7 +1734,7 @@ class Game {
     if (this.remote) for (const p of this.players) { const H2 = p.posH || (p.posH = []); H2.push([this.fightT, p.x, p.y]); while (H2.length && this.fightT - H2[0][0] > 0.3) H2.shift(); }      // 최근 0.3초 위치(근접 평타 지연 보정)
     const P = this.players;
     if (this.surv) this.stepSurvBots(dt);
-    else { if (!this.remote && !this.quad && !this.practice) this.ai(P[1], dt); if (this.auto0) this.ai(P[0], dt); }
+    else { if (!this.remote && !this.quad && !this.practice) this.ai(P[1], dt); if (this.auto0) this.ai(P[0], dt);  if (this.aiSeats) for (const k of this.aiSeats) if (P[k] && P[k].alive) this.ai(P[k], dt); }
     this.stepTq(dt); this.stepZones(dt); this.stepPools(dt); this.stepMapFx(dt);
     this.stepPWalls(dt);
     for (const p of P) this.stepPlayer(p, dt);

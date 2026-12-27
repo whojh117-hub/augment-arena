@@ -29,10 +29,10 @@ class Session {
     this.hub = hub; this.room = room; this.c = [ca, cb]; this.nk = [nickA || '', nickB || '']; this.ag = !!ag; this.game = this.mk(charA, charB);
     this.inp = [{ mx: 0, my: 0, h: 0 }, { mx: 0, my: 0, h: 0 }]; this.lastQ = [0, 0]; this.ackQ = [0, 0]; this.rx = [Date.now(), Date.now()]; this.rm = [0, 0]; this.rmc = [null, null];
     this.gaps = []; this.bid = 0; this.fid = 0; this.eid = 0; this.evBuf = []; this.n = 0; this.acc = 0; this.last = performance.now(); this.sent = 0;
-    ca.sess = { s: this, k: 0 }; cb.sess = { s: this, k: 1 }; ca.ackN = cb.ackN = 0;
+    if (ca) { ca.sess = { s: this, k: 0 }; ca.ackN = 0; } if (cb) { cb.sess = { s: this, k: 1 }; cb.ackN = 0; }
     this.timer = setInterval(() => this.tick(), 8);
   }
-  mk(a, b) { const g = new eng.Game(a, b, 'normal', pickMap()); g.remote = true; g.augOn = this.ag; g.augLim = 15; return g; }      // 증강: 방장이 켰으면 사용, 고르는 시간 15초
+  mk(a, b) { const g = new eng.Game(a, b, 'normal', pickMap()); g.remote = true; g.aiSeats = new Set([0, 1].filter(k => !this.c[k])); g.augOn = this.ag; g.augLim = 15; return g; }      // 증강: 방장이 켰으면 사용, 고르는 시간 15초
   input(k, i) {
     const g = this.game; this.rx[k] = Date.now(); if (typeof i.rt === 'number' && g.players[k]) g.players[k].lat = Math.max(0, Math.min(0.15, i.rt / 2000));      // 한쪽 지연(초)
     const mx = Math.max(-1, Math.min(1, +i.mx || 0)), my = Math.max(-1, Math.min(1, +i.my || 0));
@@ -51,7 +51,7 @@ class Session {
   }
   wantRematch(k, ch) {      // 다시하기: 각자 같은 캐릭터 또는 새로 뽑은(랜덤) 캐릭터를 골라서 보냄
     this.rm[k] = 1; if (eng.CHAR_ORDER.includes(ch)) this.rmc[k] = ch;
-    if (this.rm[0] && this.rm[1] && this.game.ph === 'over') {
+    if ((this.rm[0] || !this.c[0]) && (this.rm[1] || !this.c[1]) && this.game.ph === 'over') {
       const P = this.game.players, a = this.rmc[0] || cid(P[0].ch), b = this.rmc[1] || cid(P[1].ch);
       if (a !== cid(P[0].ch) || b !== cid(P[1].ch)) this.game = this.mk(a, b); else { this.game.setMap(pickMap()); this.game.startMatch(); }
       this.rm = [0, 0]; this.rmc = [null, null]; this.evBuf = [];
@@ -62,7 +62,7 @@ class Session {
     let dt = (now - this.last) / 1000; if (!(dt > 0)) dt = 0.008;      // 시계가 멈춰 있어도(일부 서버 환경) 진행되도록 기본 간격 사용
     this.acc = Math.min(0.25, this.acc + Math.min(0.1, dt)); this.last = now;
     while (this.acc >= STEP) {
-      for (let k = 0; k < 2; k++) { const stale = Date.now() - this.rx[k] > 1500, p = g.players[k]; p.inp = stale ? { mx: 0, my: 0 } : { mx: this.inp[k].mx, my: this.inp[k].my }; p.atkHold = stale ? false : !!this.inp[k].h; }
+      for (let k = 0; k < 2; k++) { if (g.aiSeats.has(k)) continue; const stale = Date.now() - this.rx[k] > 1500, p = g.players[k]; p.inp = stale ? { mx: 0, my: 0 } : { mx: this.inp[k].mx, my: this.inp[k].my }; p.atkHold = stale ? false : !!this.inp[k].h; }
       g.update(STEP); this.acc -= STEP; this.ackQ = this.lastQ.slice();      // 입력은 계산에 반영된 다음 틱부터 "받았다"고 알림
       for (const e of g.ev) if (e.k === 'hit') this.evBuf.push({ t: now, a: [++this.eid, 'h', r1(e.x), r1(e.y), e.d, e.to, e.au ? 1 : 0] }); else if (e.k === 'text') this.evBuf.push({ t: now, a: [++this.eid, 't', r1(e.x), r1(e.y), e.txt, e.col] }); else if (e.k === 'swap') this.evBuf.push({ t: now, a: [++this.eid, 'w', e.p] });
       g.ev = [];
@@ -86,11 +86,11 @@ class Session {
     const sB = Object.assign({}, s, { a: this.ackQ[1], ag: agFor(1) }), sA = mirrorSnap(Object.assign({}, s, { a: this.ackQ[0] })); sA.ag = agFor(0);
     const go = () => {      // 흐름 제어: 상대가 받았다고 알려온 번호보다 너무 앞서 있으면(회선이 느려 쌓이는 중) 드물게만 보내 지연이 수 초로 불어나는 걸 막음
       const S = [sA, sB];
-      for (let k = 0; k < 2; k++) { const c = this.c[k], lag = this.n - (c.ackN || 0); if (lag > 48 && this.n % (lag > 150 ? 30 : 8) !== 0) { this.skipped = (this.skipped || 0) + 1; continue; } c.send({ t: 'snap', s: S[k] }); }
+      for (let k = 0; k < 2; k++) { const c = this.c[k]; if (!c) continue; const lag = this.n - (c.ackN || 0); if (lag > 48 && this.n % (lag > 150 ? 30 : 8) !== 0) { this.skipped = (this.skipped || 0) + 1; continue; } c.send({ t: 'snap', s: S[k] }); }
     };
     if (this.hub.lat) setTimeout(go, this.hub.lat); else go();
   }
-  end(except) { clearInterval(this.timer); this.hub.sessions.delete(this.room); for (const c of this.c) { c.sess = null; if (c !== except && c.alive) c.send({ t: 'left' }); } }
+  end(except) { clearInterval(this.timer); this.hub.sessions.delete(this.room); for (const c of this.c) { if (!c) continue; c.sess = null; if (c !== except && c.alive) c.send({ t: 'left' }); } }
 }
 
 // ───────────── 2대2 (4명) 세션: 0·1번이 한 팀(왼쪽), 2·3번이 한 팀(오른쪽) ─────────────
@@ -102,10 +102,10 @@ class QuadSession {
     this.game = this.mk(chars);
     const z = () => [0, 0, 0, 0]; this.inp = [0, 1, 2, 3].map(() => ({ mx: 0, my: 0, h: 0 })); this.lastQ = z(); this.ackQ = z(); this.rx = [1, 2, 3, 4].map(() => Date.now()); this.rm = z(); this.rmc = [null, null, null, null];
     this.gaps = []; this.bid = 0; this.fid = 0; this.eid = 0; this.evBuf = []; this.n = 0; this.acc = 0; this.last = performance.now(); this.sent = 0;
-    conns.forEach((c, k) => { c.sess = { s: this, k }; c.ackN = 0; });
+    conns.forEach((c, k) => { if (c) { c.sess = { s: this, k }; c.ackN = 0; } });
     this.timer = setInterval(() => this.tick(), 8);
   }
-  mk(chars) { const g = new eng.Game(null, null, 'normal', pickMap(), chars); g.remote = true; g.augOn = this.ag; g.augLim = 15; return g; }
+  mk(chars) { const g = new eng.Game(null, null, 'normal', pickMap(), chars); g.remote = true; g.aiSeats = new Set([0, 1, 2, 3].filter(k => !this.c[k])); g.augOn = this.ag; g.augLim = 15; return g; }
   input(k, i) {
     const g = this.game; this.rx[k] = Date.now(); if (typeof i.rt === 'number' && g.players[k]) g.players[k].lat = Math.max(0, Math.min(0.15, i.rt / 2000));      // 한쪽 지연(초)
     const mx = Math.max(-1, Math.min(1, +i.mx || 0)), my = Math.max(-1, Math.min(1, +i.my || 0)), A = k < 2;      // 왼쪽 팀 사람의 화면은 반전돼 있으므로 좌우를 되돌림
@@ -120,7 +120,7 @@ class QuadSession {
   stat() { const g = this.gaps; if (g.length < 5) return null; let sum = 0, mx = 0; for (const x of g) { sum += x[1]; if (x[1] > mx) mx = x[1]; } return [Math.round(sum / g.length), Math.round(mx)]; }
   wantRematch(k, ch) {
     this.rm[k] = 1; if (eng.CHAR_ORDER.includes(ch)) this.rmc[k] = ch;
-    if (this.rm.every(x => x) && this.game.ph === 'over') {
+    if (this.rm.every((x, i) => x || !this.c[i]) && this.game.ph === 'over') {
       const P = this.game.players, chars = P.map((p, i) => this.rmc[i] || cid(p.ch));
       if (chars.some((x, i) => x !== cid(P[i].ch))) this.game = this.mk(chars); else { this.game.setMap(pickMap()); this.game.startMatch(); }
       this.rm = [0, 0, 0, 0]; this.rmc = [null, null, null, null]; this.evBuf = [];
@@ -131,7 +131,7 @@ class QuadSession {
     let dt = (now - this.last) / 1000; if (!(dt > 0)) dt = 0.008;
     this.acc = Math.min(0.25, this.acc + Math.min(0.1, dt)); this.last = now;
     while (this.acc >= STEP) {
-      for (let k = 0; k < 4; k++) { const stale = Date.now() - this.rx[k] > 1500, p = g.players[k]; p.inp = stale ? { mx: 0, my: 0 } : { mx: this.inp[k].mx, my: this.inp[k].my }; p.atkHold = stale ? false : !!this.inp[k].h; }
+      for (let k = 0; k < 4; k++) { if (g.aiSeats.has(k)) continue; const stale = Date.now() - this.rx[k] > 1500, p = g.players[k]; p.inp = stale ? { mx: 0, my: 0 } : { mx: this.inp[k].mx, my: this.inp[k].my }; p.atkHold = stale ? false : !!this.inp[k].h; }
       g.update(STEP); this.acc -= STEP; this.ackQ = this.lastQ.slice();
       for (const e of g.ev) if (e.k === 'hit') this.evBuf.push({ t: now, a: [++this.eid, 'h', r1(e.x), r1(e.y), e.d, e.to, e.au ? 1 : 0] }); else if (e.k === 'text') this.evBuf.push({ t: now, a: [++this.eid, 't', r1(e.x), r1(e.y), e.txt, e.col] }); else if (e.k === 'swap') this.evBuf.push({ t: now, a: [++this.eid, 'w', e.p] });
       g.ev = [];
@@ -170,16 +170,16 @@ class QuadSession {
       });
     });
     const go = () => {
-      for (let k = 0; k < 4; k++) { const c = this.c[k], lag = this.n - (c.ackN || 0); if (lag > 48 && this.n % (lag > 150 ? 30 : 8) !== 0) continue; c.send({ t: 'snap', s: S[k] }); }
+      for (let k = 0; k < 4; k++) { const c = this.c[k]; if (!c) continue; const lag = this.n - (c.ackN || 0); if (lag > 48 && this.n % (lag > 150 ? 30 : 8) !== 0) continue; c.send({ t: 'snap', s: S[k] }); }
     };
     if (this.hub.lat) setTimeout(go, this.hub.lat); else go();
   }
-  end(except) { clearInterval(this.timer); this.hub.sessions.delete(this.room); for (const c of this.c) { c.sess = null; if (c !== except && c.alive) c.send({ t: 'left' }); } }
+  end(except) { clearInterval(this.timer); this.hub.sessions.delete(this.room); for (const c of this.c) { if (!c) continue; c.sess = null; if (c !== except && c.alive) c.send({ t: 'left' }); } }
 }
 
 export class Hub {
   // opts.lat: 테스트용 인위적 지연(ms), opts.debug: 테스트 전용 명령 허용
-  constructor(opts = {}) { this.lat = opts.lat || 0; this.debug = !!opts.debug; this.rooms = new Map(); this.sessions = new Map(); this.conns = new Set(); this.seq = 0; this.sweepTimer = null; }
+  constructor(opts = {}) { this.lat = opts.lat || 0; this.debug = !!opts.debug; this.rooms = new Map(); this.lobbies = new Map(); this.sessions = new Map(); this.conns = new Set(); this.seq = 0; this.sweepTimer = null; }
   // 새 접속을 등록. sendStr(문자열)로 보내고, kill()로 연결을 끊는다.
   addConn(sendStr, kill) {
     const hub = this;
@@ -215,6 +215,7 @@ export class Hub {
   }
   leaveRoom(c, name) {
     const m = this.rooms.get(name); if (!m || !m.has(c)) return;
+    if (name.slice(0, 2) === 'l-' && c.lobby && 'l-' + c.lobby === name) { const L = this.lobbies.get(c.lobby); if (L && !L.started) { m.delete(c); c.joined.delete(name); c.lobby = null; L.mem = L.mem.filter(x => x.c !== c); if (!L.mem.length) { this.lobbies.delete(L.code); this.rooms.delete(name); return; } if (L.host === c) L.host = L.mem[0].c; this.lbTeams(L); this.lbPush(L); if (m.size === 0) this.rooms.delete(name); return; } if (L && L.started) { c.lobby = null; L.mem = L.mem.filter(x => x.c !== c); if (!L.mem.length) this.lobbies.delete(L.code); } }
     m.delete(c); c.joined.delete(name);
     if (this.sessions.has(name)) this.sessions.get(name).end(c);
     if (m.size === 0) this.rooms.delete(name); else this.broadcast(name, c, { t: 'l', room: name, id: c.id });
@@ -239,8 +240,74 @@ export class Hub {
     if (bad || !eng.CHAR_ORDER.includes(hh[1].c) || !eng.CHAR_ORDER.includes(gg[1].c)) return;
     this.sessions.set(room, new Session(this, room, hh[0], gg[0], hh[1].c, gg[1].c, nickOf(hh[1]), nickOf(gg[1]), !!hh[1].ag));
   }
+
+  // ───────────── 친선 게임 방(로비): 방 상태는 서버가 갖고, 바뀔 때마다 모두에게 보냄 ─────────────
+  lbMax(mode) { return mode === '2v2' ? 4 : mode === 'surv' ? 8 : 2; }
+  lbView(L) { return { code: L.code, mode: L.mode, max: this.lbMax(L.mode), ag: L.ag, host: L.host.id, mem: L.mem.map(m => ({ id: m.c.id, nk: m.nk, ch: m.ch, team: m.team })) }; }
+  lbPush(L) { for (const m of L.mem) m.c.send({ t: 'lbs', s: this.lbView(L), me: m.c.id }); }
+  lbTeams(L) {      // 팀전은 인원이 적은 팀에 자동 배정, 서바이벌은 팀 없음
+    if (L.mode === 'surv') { for (const m of L.mem) m.team = -1; return; }
+    const half = this.lbMax(L.mode) / 2, cnt = [0, 0];
+    for (const m of L.mem) if (m.team === 0 || m.team === 1) cnt[m.team]++;
+    for (const m of L.mem) if (!(m.team === 0 || m.team === 1) || cnt[m.team] > half) { if (m.team === 0 || m.team === 1) cnt[m.team]--; m.team = cnt[0] <= cnt[1] ? 0 : 1; cnt[m.team]++; }
+  }
+  lbSet(c, nk, ch) { return { c, nk: cleanNick(nk) || '', ch: eng.CHAR_ORDER.includes(ch) || ch === 'random' ? ch : 'random', team: -2 }; }
+  lbOf(c) { return c.lobby ? this.lobbies.get(c.lobby) : null; }
+  lbRemove(c, notify) {
+    const L = this.lbOf(c); if (!L) return; c.lobby = null;
+    L.mem = L.mem.filter(m => m.c !== c); this.leaveRoom(c, 'l-' + L.code);
+    if (!L.mem.length) { this.lobbies.delete(L.code); return; }
+    if (L.host === c) L.host = L.mem[0].c;      // 방장이 나가면 다음 사람에게 방장을 넘김
+    if (!L.started) { this.lbTeams(L); this.lbPush(L); }
+  }
+  lbMsg(c, msg) {
+    const a = msg.a;
+    if (a === 'create') {
+      if (c.lobby || msg.v !== SERVER_BUILD) { c.send({ t: 'lberr', e: msg.v !== SERVER_BUILD ? 'ver' : 'busy', v: SERVER_BUILD }); return; }
+      const mode = ['1v1', '2v2', 'surv'].includes(msg.mode) ? msg.mode : '1v1'; let code = '';
+      for (let i = 0; i < 30; i++) { const t = Math.random().toString(36).slice(2, 6); if (/^[a-z0-9]{4}$/.test(t) && !this.lobbies.has(t)) { code = t; break; } }
+      if (!code) return;
+      const L = { code, mode, ag: !!msg.ag, host: c, mem: [this.lbSet(c, msg.nk, msg.ch)], started: false }; this.lobbies.set(code, L);
+      c.lobby = code; this.joinRoom(c, 'l-' + code); this.lbTeams(L); this.lbPush(L); return;
+    }
+    if (a === 'join') {
+      const code = String(msg.code || '').toLowerCase(), L = this.lobbies.get(code);
+      if (c.lobby) return;
+      if (!L || L.started) { c.send({ t: 'lberr', e: 'none' }); return; }
+      if (msg.v !== SERVER_BUILD) { c.send({ t: 'lberr', e: 'ver', v: SERVER_BUILD }); return; }
+      if (L.mem.length >= this.lbMax(L.mode)) { c.send({ t: 'lberr', e: 'full' }); return; }
+      L.mem.push(this.lbSet(c, msg.nk, msg.ch)); c.lobby = code; this.joinRoom(c, 'l-' + code); this.lbTeams(L); this.lbPush(L); return;
+    }
+    const L = this.lbOf(c); if (!L || L.started) return;
+    const me = L.mem.find(m => m.c === c), host = L.host === c;
+    if (a === 'leave') { this.lbRemove(c); c.send({ t: 'lbk', why: 'leave' }); }
+    else if (a === 'ch') { if (eng.CHAR_ORDER.includes(msg.ch) || msg.ch === 'random') { me.ch = msg.ch; this.lbPush(L); } }
+    else if (a === 'nick') { me.nk = cleanNick(msg.nk); this.lbPush(L); }
+    else if (!host) return;
+    else if (a === 'team') { const t = L.mem.find(m => m.c.id === msg.id); if (t && L.mode !== 'surv' && (msg.team === 0 || msg.team === 1)) { const half = this.lbMax(L.mode) / 2; if (L.mem.filter(m => m !== t && m.team === msg.team).length < half) { t.team = msg.team; this.lbPush(L); } } }
+    else if (a === 'kick') { const t = L.mem.find(m => m.c.id === msg.id); if (t && t.c !== c) { t.c.send({ t: 'lbk', why: 'kick' }); this.lbRemove(t.c); } }
+    else if (a === 'mode') { const mode = ['1v1', '2v2', 'surv'].includes(msg.mode) ? msg.mode : L.mode; if (L.mem.length <= this.lbMax(mode)) { L.mode = mode; for (const m of L.mem) m.team = -2; this.lbTeams(L); this.lbPush(L); } else c.send({ t: 'lberr', e: 'many' }); }
+    else if (a === 'ag') { L.ag = !!msg.on; this.lbPush(L); }
+    else if (a === 'start') this.lbStart(L);
+  }
+  lbStart(L) {
+    const rnd = () => eng.CHAR_ORDER[Math.floor(Math.random() * eng.CHAR_ORDER.length)], pick = m => (m.ch === 'random' ? rnd() : m.ch);
+    const room = 'l-' + L.code;
+    if (L.mode === 'surv') {
+      if (L.mem.length > 1) { L.host.send({ t: 'lberr', e: 'surv' }); return; }      // 온라인 서바이벌은 아직: 혼자일 때만 시작(나머지는 AI)
+      L.host.send({ t: 'lbgo', mode: 'surv', ch: pick(L.mem[0]) }); this.lbRemove(L.host); return;
+    }
+    const half = this.lbMax(L.mode) / 2, T = [L.mem.filter(m => m.team === 0), L.mem.filter(m => m.team === 1)];
+    if (T[0].length > half || T[1].length > half) { L.host.send({ t: 'lberr', e: 'team' }); return; }
+    L.started = true;
+    const seats = [];      // 팀 0이 앞쪽 자리, 팀 1이 뒤쪽 자리, 비면 AI
+    for (let t = 0; t < 2; t++) for (let i = 0; i < half; i++) { const m = T[t][i]; seats.push(m ? { c: m.c, nk: m.nk, ch: pick(m) } : { c: null, nk: 'AI', ch: rnd() }); }
+    for (const s of seats) if (s.c) s.c.send({ t: 'lbgo', mode: L.mode, ch: s.ch });
+    this.sessions.set(room, L.mode === '2v2' ? new QuadSession(this, room, seats.map(s => s.c), seats.map(s => s.ch), seats.map(s => s.nk), L.ag) : new Session(this, room, seats[0].c, seats[1].c, seats[0].ch, seats[1].ch, seats[0].nk, seats[1].nk, L.ag));
+  }
   onMessage(c, msg) {
     c.lastSeen = Date.now();
+    if (msg.t === 'lb') { this.lbMsg(c, msg); return; }
     const room = typeof msg.room === 'string' ? msg.room : '';
     if (msg.t === 'join') this.joinRoom(c, room);
     else if (msg.t === 'leave') this.leaveRoom(c, room);

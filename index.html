@@ -86,6 +86,17 @@
   .vsL { color: var(--dim); font-size: 14px; margin-top: 4px; }
   .row { display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; }
   #net { background: #0a0d13f5; }
+  #lobby { background: #0a0d13f5; justify-content: flex-start; padding: 14px 16px; gap: 8px; }
+  .lbT { margin: 0; font-family: var(--display); font-weight: 400; font-size: 28px; } .lbT span { color: #ffd24a; letter-spacing: 3px; }
+  #lbList { width: min(900px, 96%); display: grid; gap: 6px; }
+  #lbList.two { grid-template-columns: 1fr 1fr; } #lbList.surv { grid-template-columns: 1fr 1fr; }
+  .lbCol { display: flex; flex-direction: column; gap: 5px; } .lbCol h4 { margin: 0; font-size: 13px; color: var(--dim); }
+  .lbr { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 14px; min-height: 36px; }
+  .lbr.me { border-color: #4aa8ff; } .lbr.ai { opacity: .5; } .lbr b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lbr .cc { font-size: 13px; color: var(--dim); }
+  .lbr button { padding: 4px 9px; font: 700 12px var(--body); border-radius: 8px; border: 1px solid var(--line); background: none; color: var(--fg); cursor: pointer; }
+  .lbCh { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; width: min(900px, 96%); }
+  .lbCh button { padding: 6px 10px; font: 700 13px var(--body); border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; } .lbCh button[aria-pressed=true] { border-color: #ffd24a; box-shadow: 0 0 0 2px #ffd24a55; }
+  #lobby .seg button:disabled { opacity: .6; }
   #home, #svHome { background: #0a0d13; z-index: 5; }
   #nickHome { width: 230px; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: 700 16px var(--body); text-align: center; }
   #svCode { width: 150px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: 700 15px var(--body); text-align: center; }
@@ -309,6 +320,16 @@
       <div class="row"><button class="btn ghost" id="btnReload" hidden>새로고침</button><button class="btn ghost" id="btnNetBack">뒤로</button></div>
     </div>
 
+    <div id="lobby" class="panel" hidden>
+      <h2 class="lbT">🤝 친선 게임 방 <span id="lbCode"></span></h2>
+      <div class="seg" id="lbMode" role="group" aria-label="모드"><button data-m="1v1" aria-pressed="true">1대1</button><button data-m="2v2" aria-pressed="false">2대2</button><button data-m="surv" aria-pressed="false">⚔ 서바이벌</button></div>
+      <div class="tag" id="lbInfo"></div>
+      <div id="lbList"></div>
+      <div class="lbCh" id="lbChars" role="group" aria-label="내 캐릭터"></div>
+      <div class="row"><button type="button" class="btn ghost" id="lbAug">✨ 증강 켜짐</button><button type="button" class="btn" id="lbStart">시작</button><button type="button" class="btn ghost" id="lbLeave">나가기</button></div>
+      <div class="tag" id="lbMsg"></div>
+    </div>
+
     <!-- 소리 창: 일시정지 화면에서도 열리도록 메뉴 밖에 둠 -->
     <div id="sndOv" hidden><div class="nbox"><div class="nh">🔊 소리</div><div class="sr"><button type="button" class="btn ghost" id="sndBgmT">🎵 배경음악 켜짐</button><input type="range" id="sndBgmV" min="0" max="100" aria-label="배경음악 음량"></div><div class="sr"><button type="button" class="btn ghost" id="sndSfxT">🔔 효과음 켜짐</button><input type="range" id="sndSfxV" min="0" max="100" aria-label="효과음 음량"></div><button type="button" class="btn" id="btnSndOk">닫기</button></div></div>
     <div id="pauseOv" class="panel" hidden>
@@ -366,6 +387,7 @@
     ws.onmessage = ev => {
       let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
       if (m.t === 'snap' || m.t === 'verr' || m.t === 'left' || m.t === 'pong') { if (window.claude.sa.h) window.claude.sa.h(m); return; }
+      if (m.t === 'lbs' || m.t === 'lbk' || m.t === 'lberr' || m.t === 'lbgo') { if (window.claude.sa.lb) window.claude.sa.lb(m); return; }
       const r = rooms.get(m.room); if (!r) return;
       if (m.t === 'init') { ME = m.me || ME; r.peers.clear(); for (const [id, p] of m.peers) r.peers.set(id, { presence: p, updatedAt: Date.now() }); wsend({ t: 'pres', room: r.name, p: r.me }); }
       else if (m.t === 'u') r.peers.set(m.id, { presence: m.p, updatedAt: Date.now() });
@@ -390,7 +412,7 @@
   }
   const lobby = get(''); lobby.joined = true; connect();
   setInterval(() => { for (const r of rooms.values()) if (r.joined && open) wsend({ t: 'pres', room: r.name, p: r.me }); }, 1000);
-  window.claude = { use: async n => (n === 'room' ? api(lobby) : null), sa: { h: null, send: o => wsend(o) } };
+  window.claude = { use: async n => (n === 'room' ? api(lobby) : null), sa: { h: null, lb: null, send: o => wsend(o) } };
 })();
 </script>
 <script>
@@ -887,7 +909,7 @@ class Game {
     if (!D.ult && Math.max(this.score[0], this.score[1]) >= 2) return 'ult';
     return null;
   }
-  isAI(p) { return !this.remote && !this.practice && ((this.surv && !(this.human0 && p.idx === 0)) || (p.idx === 1 && !this.quad) || (p.idx === 0 && this.auto0)); }
+  isAI(p) { if (this.aiSeats && this.aiSeats.has(p.idx)) return true; return !this.remote && !this.practice && ((this.surv && !(this.human0 && p.idx === 0)) || (p.idx === 1 && !this.quad) || (p.idx === 0 && this.auto0)); }
   beginAug(k) {
     this.ph = 'aug'; this.augK = k; this.timer = this.augLim || 0;
     this.bullets = []; this.zones = []; this.pools = []; this.minions = []; this.pw = []; this.rebuildWalls(); this.tq = [];
@@ -2130,7 +2152,7 @@ class Game {
     if (this.remote) for (const p of this.players) { const H2 = p.posH || (p.posH = []); H2.push([this.fightT, p.x, p.y]); while (H2.length && this.fightT - H2[0][0] > 0.3) H2.shift(); }      // 최근 0.3초 위치(근접 평타 지연 보정)
     const P = this.players;
     if (this.surv) this.stepSurvBots(dt);
-    else { if (!this.remote && !this.quad && !this.practice) this.ai(P[1], dt); if (this.auto0) this.ai(P[0], dt); }
+    else { if (!this.remote && !this.quad && !this.practice) this.ai(P[1], dt); if (this.auto0) this.ai(P[0], dt);  if (this.aiSeats) for (const k of this.aiSeats) if (P[k] && P[k].alive) this.ai(P[k], dt); }
     this.stepTq(dt); this.stepZones(dt); this.stepPools(dt); this.stepMapFx(dt);
     this.stepPWalls(dt);
     for (const p of P) this.stepPlayer(p, dt);
@@ -2583,11 +2605,14 @@ $('btnStart').onclick = openVs;
 function survStart() {      // 서바이벌: 내 캐릭터(직접 조작) + 무작위 7명(컴퓨터). 8명 중 마지막까지 살아남으면 승리
   if (typeof net !== 'undefined' && net.role !== 'none') netLeave();
   if (isLocked(selKey)) return;
-  resolveMy();
+  resolveMy(); survRun(myChar);
+}
+function survRun(myChar) {
+  if (typeof net !== 'undefined' && net.role !== 'none') netLeave();
   const rest = rndPick(CHAR_ORDER.filter(c => c !== myChar), 7);
   game = new Game(null, null, diffKey, 'basic', [myChar, ...rest]); game.augOn = false; game.human0 = true; game.auto0 = false; scene = 'play'; lastPh = ''; floats = []; parts = [];
   setupButtons(); resetTouch(); setEndMode();
-  $('menu').hidden = true; $('vs').hidden = true; $('end').hidden = true;
+  $('menu').hidden = true; $('vs').hidden = true; $('net').hidden = true; $('lobby').hidden = true; $('end').hidden = true;
 }
 $('btnSurv').onclick = survStart;
 $('btnVsGo').onclick = startGame;
@@ -2606,8 +2631,8 @@ $('btnHomeSet').onclick = () => $('btnSet').click();
 $('btnHomeSurv').onclick = () => { $('home').hidden = true; $('svHome').hidden = false; };
 $('btnSvBack').onclick = showHome;
 const svBack = () => { $('menu').hidden = false; $('home').hidden = true; $('svHome').hidden = false; };
-$('btnSvCreate').onclick = () => toPick(() => survStart(), svBack);
-$('btnSvJoin').onclick = () => { const c = $('svCode').value.trim().toLowerCase(); $('svMsg').textContent = /^[a-z0-9]{4}$/.test(c) ? '서바이벌 온라인 방은 아직 준비 중이에요. 지금은 방 만들기로 혼자 AI와 즐겨 보세요.' : '방 코드는 4글자예요.'; };
+$('btnSvCreate').onclick = () => { if (isSA()) lbCreate('surv'); else toPick(() => survStart(), svBack); };
+$('btnSvJoin').onclick = () => { const c = $('svCode').value.trim().toLowerCase(); if (!/^[a-z0-9]{4}$/.test(c)) { $('svMsg').textContent = '방 코드는 4글자예요.'; return; } if (!isSA()) { $('svMsg').textContent = '이 주소에서는 방에 들어갈 수 없어요(서버 주소로 열어 주세요).'; return; } lbJoin(c); };
 $('btnHomeVs').onclick = async () => { $('menu').hidden = true; await openNetPanel(true); };
 function rematch(rand) {
   if (game && game.surv) { survStart(); return; }      // 서바이벌은 매번 새로 시작 (상대는 다시 무작위)
@@ -4591,6 +4616,7 @@ function renderRooms() {
   if (!list.length) { box.textContent = '열린 방이 없어요. 방을 만들거나 친구의 코드를 입력하세요.'; return; }
   for (const p of list) {
     const c = CHARS[p.presence.c], b = document.createElement('button'); b.type = 'button'; b.className = 'room';
+    if (p.presence.lb) { const md = p.presence.md; b.textContent = (md === '2v2' ? '2대2' : md === 'surv' ? '서바이벌' : '1대1') + ' 방 ' + p.presence.o.toUpperCase() + (p.presence.hn ? ' · ' + String(p.presence.hn).slice(0, 8) : '') + ' · ' + (p.presence.n || 1) + '/' + (p.presence.mx || 2) + '명' + (p.presence.ag ? ' · ✨증강' : '') + (p.presence.v !== BUILD ? ' · ⚠ 버전 다름' : ''); b.onclick = () => lbJoin(p.presence.o); box.appendChild(b); continue; }
     const q2 = p.presence.m === 2;
     b.textContent = (q2 ? '2v2 ' : '1v1 ') + '방 ' + p.presence.o.toUpperCase() + (p.presence.hn ? ' · ' + String(p.presence.hn).slice(0, 8) : '') + ' · ' + (q2 ? (p.presence.n || 1) + '/4명' : (p.presence.rnd ? '🎲 랜덤' : c ? menuIc(c.id) + ' ' + c.name : '?')) + (p.presence.ag ? ' · ✨증강' : '') + (p.presence.v !== BUILD ? ' (버전 다름)' : '');
     b.onclick = () => joinVia(q2 ? () => netJoin2(p.presence.o) : () => netJoin(p.presence.o)); box.appendChild(b);
@@ -4607,12 +4633,71 @@ async function openNetPanel(fromHome) {
 $('btnOnline').onclick = openNetPanel;
 $('btnNetBack').onclick = () => { netLeave(); showHome(); };
 $('btnReload').onclick = () => location.reload();
+// ── 친선 게임 방(서버가 방 상태를 관리): 참가자·캐릭터·팀·방장·강퇴·시작
+const LB = { s: null, me: null };
+const lbSend = o => { try { window.claude.sa.send(Object.assign({ t: 'lb' }, o)); } catch (e) { /* 무시 */ } };
+const LB_MODE = { '1v1': '1대1', '2v2': '2대2', surv: '서바이벌' };
+const lbChLabel = ch => (ch === 'random' ? '🎲 랜덤' : CHARS[ch] ? menuIc(ch) + ' ' + CHARS[ch].name : '?');
+const lbIsHost = () => !!(LB.s && LB.s.host === LB.me);
+const lbMsg = (t, warn) => { const e = $('lbMsg'); e.textContent = t || ''; e.style.color = warn ? '#ff9a5a' : ''; };
+async function lbOpen() { if (!isSA()) return false; if (!(await netBoot())) { netMsg('온라인을 쓸 수 없어요.', true); return false; } window.claude.sa.lb = lbRecv; return true; }
+async function lbCreate(mode) { LB.origin = $('svHome').hidden ? 'net' : 'sv'; if (!(await lbOpen())) return false; lbSend({ a: 'create', mode, nk: myNick, ch: selKey, ag: augNet ? 1 : 0, v: BUILD }); return true; }
+async function lbJoin(code) { if (LB.origin !== 'sv' || !$('lobby').hidden) LB.origin = $('svHome').hidden || $('menu').hidden ? 'net' : 'sv'; if (!(await lbOpen())) { netMsg('이 주소에서는 방에 들어갈 수 없어요(서버 주소로 열어 주세요).', true); return; } lbSend({ a: 'join', code, nk: myNick, ch: selKey, v: BUILD }); }
+function lbBuildChars() {
+  const box = $('lbChars'); if (box.children.length) return; box.innerHTML = '';
+  for (const k of [...PLAY_ORDER, 'random']) { const b = document.createElement('button'); b.type = 'button'; b.dataset.id = k; b.innerHTML = lbChLabel(k); b.onclick = () => lbSend({ a: 'ch', ch: k }); box.appendChild(b); }
+}
+function lbRender() {
+  const S = LB.s; if (!S) return; lbBuildChars();
+  const host = lbIsHost(), me = S.mem.find(m => m.id === LB.me), team = S.mode === '1v1' || S.mode === '2v2';
+  $('lbCode').textContent = S.code.toUpperCase();
+  $('lbInfo').textContent = LB_MODE[S.mode] + ' · 참가 ' + S.mem.length + '/' + S.max + '명' + (team ? ' · 빈 자리는 AI가 채워요' : ' · 남는 자리는 AI가 채워요 (8명)');
+  document.querySelectorAll('#lbMode button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.m === S.mode ? 'true' : 'false'); b.disabled = !host; });
+  const nm = m => (m.nk || '플레이어') + (m.id === LB.me ? ' (나)' : '');
+  const row = m => {
+    const d = document.createElement('div'); d.className = 'lbr' + (m.id === LB.me ? ' me' : ''); const hd = m.id === S.host;
+    d.innerHTML = (hd ? '<span title="방장">👑</span>' : '') + '<b></b><span class="cc">' + lbChLabel(m.ch) + '</span>'; d.querySelector('b').textContent = nm(m);
+    if (host && team) { const t = document.createElement('button'); t.type = 'button'; t.textContent = m.team === 0 ? 'B팀으로' : 'A팀으로'; t.onclick = () => lbSend({ a: 'team', id: m.id, team: m.team === 0 ? 1 : 0 }); d.appendChild(t); }
+    if (host && m.id !== LB.me) { const k = document.createElement('button'); k.type = 'button'; k.textContent = '강퇴'; k.onclick = () => lbSend({ a: 'kick', id: m.id }); d.appendChild(k); }
+    return d;
+  };
+  const ai = () => { const d = document.createElement('div'); d.className = 'lbr ai'; d.innerHTML = '<span>🤖</span><b>AI (자동 참가)</b>'; return d; };
+  const L = $('lbList'); L.innerHTML = ''; L.className = team ? 'two' : 'surv';
+  if (team) {
+    const half = S.max / 2;
+    for (let t = 0; t < 2; t++) { const col = document.createElement('div'); col.className = 'lbCol'; col.innerHTML = '<h4>' + (t ? 'B팀' : 'A팀') + '</h4>'; const ms = S.mem.filter(m => m.team === t); ms.forEach(m => col.appendChild(row(m))); for (let i = ms.length; i < half; i++) col.appendChild(ai()); L.appendChild(col); }
+  } else { S.mem.forEach(m => L.appendChild(row(m))); const n = S.max - S.mem.length; if (n > 0) { const d = ai(); d.querySelector('b').textContent = 'AI ' + n + '명 (자동 참가)'; L.appendChild(d); } }
+  document.querySelectorAll('#lbChars button').forEach(b => b.setAttribute('aria-pressed', me && b.dataset.id === me.ch ? 'true' : 'false'));
+  $('lbAug').textContent = S.ag ? '✨ 증강 켜짐' : '✨ 증강 꺼짐'; $('lbAug').disabled = !host;
+  $('lbStart').disabled = !host; $('lbStart').textContent = host ? '시작' : '방장이 시작해요';
+  if (host) lobbyPresence({ o: S.code, lb: 1, md: S.mode, n: S.mem.length, mx: S.max, hn: (S.mem.find(m => m.id === S.host) || {}).nk || null, ag: S.ag ? 1 : 0, v: BUILD }); else lobbyPresence({ o: null });
+}
+function lbShow() { $('menu').hidden = true; $('net').hidden = true; $('vs').hidden = true; $('lobby').hidden = false; }
+function lbLeaveUI(msg) { LB.s = null; lobbyPresence({ o: null }); $('lobby').hidden = true; if (LB.origin === 'sv') { svBack(); if (msg) $('svMsg').textContent = msg; return; } $('net').hidden = false; $('menu').hidden = true; if (msg) netMsg(msg, true); renderRooms(); }
+function lbRecv(m) {
+  if (m.t === 'lbs') { LB.s = m.s; LB.me = m.me; if ($('lobby').hidden) { lbMsg(''); lbShow(); } lbRender(); }
+  else if (m.t === 'lbk') lbLeaveUI(m.why === 'kick' ? '방장이 방에서 내보냈어요.' : '');
+  else if (m.t === 'lberr') {
+    const T = { none: '그런 방이 없거나 이미 시작했어요.', full: '방이 가득 찼어요.', busy: '이미 방에 들어가 있어요.', many: '참가자가 많아서 그 모드로 못 바꿔요.', team: '팀 인원이 너무 많아요. 팀을 조정해 주세요.', surv: '온라인 서바이벌을 여럿이 하는 건 아직 준비 중이에요. 지금은 혼자(나머지 AI)일 때만 시작할 수 있어요.' };
+    if (m.e === 'ver') { if ($('lobby').hidden) versionBlock(m.v); else lbMsg('버전이 달라요. 새로고침해 주세요.', true); return; }
+    if (!$('lobby').hidden) lbMsg(T[m.e] || '실패했어요.', true); else if (LB.origin === 'sv') $('svMsg').textContent = T[m.e] || '실패했어요.'; else netMsg(T[m.e] || '실패했어요.', true);
+  } else if (m.t === 'lbgo') {
+    lobbyPresence({ o: null }); LB.s = null; $('lobby').hidden = true;
+    if (m.mode === 'surv') { myChar = m.ch; survRun(m.ch); return; }
+    netLeave(); net.role = 'guest'; net.quad = m.mode === '2v2'; net.started = false; net.ended = false; net.lastN = -1; net.snap = null; net.q = []; myChar = m.ch;
+    net.m = { leave: async () => { lbSend({ a: 'leave' }); }, presence: async () => {}, peers: () => [], onPeers: () => () => {} };
+  }
+}
+$('lbLeave').onclick = () => lbSend({ a: 'leave' });
+$('lbStart').onclick = () => { lbMsg(''); lbSend({ a: 'start' }); };
+$('lbAug').onclick = () => lbSend({ a: 'ag', on: !(LB.s && LB.s.ag) });
+document.querySelectorAll('#lbMode button').forEach(b => { b.onclick = () => lbSend({ a: 'mode', mode: b.dataset.m }); });
 const netBack = () => { $('menu').hidden = true; $('net').hidden = false; };
 const joinVia = fn => toPick(() => { $('menu').hidden = true; $('net').hidden = false; fn(); }, netBack);
 const viaPick = fn => () => toPick(() => { $('menu').hidden = true; $('net').hidden = false; fn(); }, netBack);
-$('btnHost').onclick = viaPick(netHost);
-$('btnHost2').onclick = viaPick(netHost2);
-$('btnJoin').onclick = () => { const c = $('joinCode').value.trim().toLowerCase(); if (!/^[a-z0-9]{4}$/.test(c)) { netMsg('방 코드는 4글자예요.', true); return; } const pr = net.room && net.room.peers().find(p => !p.isMe && p.presence && p.presence.o === c); joinVia(pr && pr.presence.m === 2 ? () => netJoin2(c) : () => netJoin(c)); };
+$('btnHost').onclick = () => (isSA() ? lbCreate('1v1') : viaPick(netHost)());
+$('btnHost2').onclick = () => (isSA() ? lbCreate('2v2') : viaPick(netHost2)());
+$('btnJoin').onclick = () => { const c = $('joinCode').value.trim().toLowerCase(); if (!/^[a-z0-9]{4}$/.test(c)) { netMsg('방 코드는 4글자예요.', true); return; } if (isSA()) { lbJoin(c); return; } const pr = net.room && net.room.peers().find(p => !p.isMe && p.presence && p.presence.o === c); joinVia(pr && pr.presence.m === 2 ? () => netJoin2(c) : () => netJoin(c)); };
 
 function netLeave() {
   pingTag(false); net.pingT = 0;
