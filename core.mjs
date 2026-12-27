@@ -177,6 +177,87 @@ class QuadSession {
   end(except) { clearInterval(this.timer); this.hub.sessions.delete(this.room); for (const c of this.c) { if (!c) continue; c.sess = null; if (c !== except && c.alive) c.send({ t: 'left' }); } }
 }
 
+// ───────────── 서바이벌 (최대 8명, 모자란 자리는 AI): 서버가 판정, 사람마다 자기 시점 상태를 보냄 ─────────────
+// 상태의 선수 순서는 [나, 나머지...]로 보냄(화면은 항상 0번이 나). 좌우 반전 없음.
+class SurvSession {
+  constructor(hub, room, conns, chars, nicks) {
+    this.hub = hub; this.room = room; this.c = conns; this.N = 8; this.nk = nicks;
+    const g = this.game = new eng.Game(null, null, 'normal', 'basic', chars); g.remote = true; g.augOn = false; g.auto0 = false;
+    g.hs = new Set(conns.map((c, k) => (c ? k : -1)).filter(k => k >= 0)); g.aiSeats = new Set([0, 1, 2, 3, 4, 5, 6, 7].filter(k => !conns[k]));
+    this.inp = conns.map(() => ({ mx: 0, my: 0, h: 0 })); this.lastQ = conns.map(() => 0); this.ackQ = conns.map(() => 0); this.rx = conns.map(() => Date.now());
+    this.bid = 0; this.fid = 0; this.eid = 0; this.evBuf = []; this.n = 0; this.acc = 0; this.last = performance.now(); this.sent = 0; this.gaps = [];
+    conns.forEach((c, k) => { if (c) { c.sess = { s: this, k }; c.ackN = 0; } });
+    this.timer = setInterval(() => this.tick(), 8);
+  }
+  input(k, i) {
+    const g = this.game; this.rx[k] = Date.now();
+    this.inp[k] = { mx: Math.max(-1, Math.min(1, +i.mx || 0)), my: Math.max(-1, Math.min(1, +i.my || 0)), h: i.h ? 1 : 0 };
+    for (const q of Array.isArray(i.q) ? i.q.slice(-8) : []) {
+      if (!Array.isArray(q) || !(q[0] > this.lastQ[k])) continue; this.lastQ[k] = q[0];
+      if (q[1] === 'd') g.pressDashP(k, typeof q[2] === 'number' ? q[2] : 0, +q[3] || 0); else if (q[1] === 'a') g.pressAttackP(k, typeof q[2] === 'number' ? q[2] : undefined);
+      else if (q[1] === 's') g.pressSkillP(k, q[2] | 0, typeof q[3] === 'number' ? q[3] : undefined, typeof q[4] === 'number' ? q[4] : undefined);
+      else if (q[1] === 'g') g.pickSurv(k, String(q[2]));      // 증강 고르기
+    }
+  }
+  stat() { return null; }
+  wantRematch() {}
+  tick() {
+    const now = performance.now(), g = this.game;
+    let dt = (now - this.last) / 1000; if (!(dt > 0)) dt = 0.008;
+    this.acc = Math.min(0.25, this.acc + Math.min(0.1, dt)); this.last = now;
+    while (this.acc >= STEP) {
+      for (let k = 0; k < 8; k++) { if (!g.hs.has(k)) continue; const stale = Date.now() - this.rx[k] > 1500, p = g.players[k]; p.inp = stale ? { mx: 0, my: 0 } : { mx: this.inp[k].mx, my: this.inp[k].my }; p.atkHold = stale ? false : !!this.inp[k].h; }
+      g.update(STEP); this.acc -= STEP; this.ackQ = this.lastQ.slice();
+      for (const e of g.ev) this.evBuf.push({ t: now, id: ++this.eid, e });
+      g.ev = [];
+    }
+    this.evBuf = this.evBuf.filter(x => now - x.t < 1500);
+    if (now - this.sent >= 33 || now < this.sent) { this.sent = now; this.send(); }
+  }
+  send() {
+    const g = this.game, P = g.players, N = 8;
+    const pl = P.map(p => [r1(p.x), r1(p.y), r1(p.vx), r1(p.vy), r2(p.aim), r1(p.hp), p.maxHp, p.alive ? 1 : 0, r2(p.stun), r2(p.slowT), r1(p.shield), p.shieldMax, r2(p.shieldT), r2(p.drT), r2(p.haste), r2(p.dashT),
+      p.charge ? [r2(p.charge.dx), r2(p.charge.dy)] : 0, r2(p.atkCd), r2(p.dashCd), r2(p.skCd[0]), r2(p.skCd[1]), r2(p.skCd[2]), r2(p.slowMul), p.dashN | 0, r2(Math.max(0, p.stl)), p.emp ? 1 : 0, p.cnt ? r2(p.cnt.t) : 0, p.rage ? 1 : 0, p.hits | 0, p.adv ? 1 : 0, p.tm | 0, r2(p.sil), p.nin | 0, r2(p.ninT || 0), r2(p.ugF || 0), p.ugR ? 1 : 0, p.snipe ? r2(p.snipe.t) : -1, r2(p.giant || 0), r2(p.light || 0), ['', p.aug.skill || '', p.aug.ult || ''].join('|'), r2(p.ghost || 0), p.cBonus | 0, p.ugS | 0,
+      (p.augExtra || []).join(','), p.place || 0, p.svHp | 0, p.grRv > 0 ? 1 : 0]);      // 43~46: 스탯 증강 목록, 등수, 증강 체력, 풀숲 노출
+    const bl = g.bullets.slice(0, 50).map(b => [b._i || (b._i = ++this.bid), r1(b.x), r1(b.y), r1(b.vx), r1(b.vy), b.r, b.owner, b.col || 0, (b.pierce || b.wp) ? 1 : 0]);
+    const fl = g.fx.slice(0, 36).map(f => { if (!f._i) f._i = ++this.fid; const o = { i: f._i, k: f.k, x: r1(f.x), y: r1(f.y), l: r2(f.life), m: r2(f.max), c: f.col }; if (f.a != null) o.a = r2(f.a); if (f.r != null) o.r = r1(f.r); if (f.len != null) { o.len = r1(f.len); o.w = r1(f.w); } if (f.arc != null) o.arc = r2(f.arc); if (f.follow != null) o.f = f.follow; if (f.fist) o.fi = 1; return o; });
+    const mn = g.minions.slice(0, 24).map(m => [m.id, r1(m.x), r1(m.y), r1(m.vx), r1(m.vy), r1(m.hp), m.kind === 'orb' ? 1 : 0, m.owner, r2(m.aim), m.fire ? 1 : 0, m.maxHp, m.r, m.guard > 0 ? 1 : 0, r1(m.life || 0), m.maxLife || 0, m.uk || 0]);
+    const pw = g.pw.map(w => [r1(w.cx), r1(w.cy), Math.round(w.a * 1000) / 1000, w.fw, w.fh, w.own, r2(w.t), w.max]);
+    const mo = m => { const a = m.aggro; return [m.k, r1(m.x), r1(m.y), r1(m.hp), m.max, m.alive ? 1 : 0, r2(m.fl || 0), m.st || 0, r2(m.t || 0), r2(m.ph || 0), a ? (a.idx != null && a.idx >= 0 ? a.idx : -2) : -1, m.rc ? [r1(m.rc.x), r1(m.rc.y), r2(m.rc.t)] : 0, m.rk ? m.rk.map(q => [r1(q.x), r1(q.y)]) : 0, r2(m.hand || 0), r1(m.hx), r1(m.hy)]; };
+    const Z = g.zone, base = {
+      sv: 1, n: ++this.n, ph: g.ph, tm: r2(g.timer), ft: r2(g.fightT), mw: g.matchWinner, nk: null,
+      z: [r1(Z.x), r1(Z.y), r1(Z.r), Z.st, r2(Z.zt), r1(Z.from || 0), r1(Z.to || 0), r2(Z.s || 0)],
+      mo: g.mons.map(mo), bo: g.boss ? mo(g.boss) : 0,
+      so: g.sOrb.slice(0, 40).map(o => [r1(o.x), r1(o.y), o.g, r2(o.t)]), se: g.sEss.map(e => [r1(e.x), r1(e.y), r2(e.t), e.drop ? 1 : 0]),
+      sp: g.sProj.slice(0, 40).map(q => [r1(q.x), r1(q.y), q.r, r2(q.life)]), sd: g.sDanger.map(d => [r1(d.x), r1(d.y), r1(d.r), r2(d.end - g.fightT)]),
+      st: g.stones.map(q => [q.m.k, r1(q.m.x), r1(q.m.y), r2(q.t), q.m.r, r2(q.m.ph || 0), q.m.rk ? q.m.rk.map(z => [r1(z.x), r1(z.y)]) : 0]),
+    };
+    const ev = this.evBuf.slice(-30);
+    const go = () => {
+      for (let v = 0; v < N; v++) {
+        const c = this.c[v]; if (!c) continue; const lag = this.n - (c.ackN || 0); if (lag > 60 && this.n % (lag > 200 ? 30 : 8) !== 0) continue;
+        const order = [v]; for (let i = 0; i < N; i++) if (i !== v) order.push(i); const pos = []; order.forEach((slot, j) => { pos[slot] = j; });
+        const mp = i => (typeof i === 'number' && i >= 0 && i < N ? pos[i] : i);
+        const s = Object.assign({}, base, {
+          a: this.ackQ[v], p: order.map(i => pl[i]), ch: order.map(i => cid(P[i].ch)), nk: order.map(i => this.nk[i] || ''),
+          b: bl.map(b => [b[0], b[1], b[2], b[3], b[4], b[5], mp(b[6]), b[7], b[8]]), f: fl.map(f => (f.f != null && f.f >= 0 ? Object.assign({}, f, { f: mp(f.f) }) : f)),
+          mn: mn.map(m => { const o = m.slice(); o[7] = mp(m[7]); return o; }), pw: pw.map(w => [w[0], w[1], w[2], w[3], w[4], mp(w[5]), w[6], w[7]]),
+          mo: base.mo.map(m => { const o = m.slice(); if (o[10] >= 0) o[10] = mp(o[10]); return o; }), bo: base.bo ? (() => { const o = base.bo.slice(); if (o[10] >= 0) o[10] = mp(o[10]); return o; })() : 0,
+          e: ev.map(x => { const e = Object.assign({}, x.e); if (typeof e.to === 'number') e.to = mp(e.to); if (typeof e.p === 'number') e.p = mp(e.p); e.id = x.id; return e; }),
+          pk: P[v].sPick ? { k: P[v].sPick.kind, o: P[v].sPick.offers, t: r1(P[v].sPick.t) } : null, left: P.filter(p => p.alive).length,
+        });
+        c.send({ t: 'snap', s });
+      }
+    };
+    if (this.hub.lat) setTimeout(go, this.hub.lat); else go();
+  }
+  end(except) {      // 한 명이 나가면 그 자리는 AI가 이어받음. 사람이 없으면 세션 종료
+    if (except) { const k = this.c.indexOf(except); if (k >= 0) { this.c[k] = null; this.game.hs.delete(k); this.game.aiSeats.add(k); except.sess = null; } }
+    if (this.game.hs.size > 0) return;
+    clearInterval(this.timer); this.hub.sessions.delete(this.room); for (const c of this.c) if (c) c.sess = null;
+  }
+}
+
 export class Hub {
   // opts.lat: 테스트용 인위적 지연(ms), opts.debug: 테스트 전용 명령 허용
   constructor(opts = {}) { this.lat = opts.lat || 0; this.debug = !!opts.debug; this.rooms = new Map(); this.lobbies = new Map(); this.sessions = new Map(); this.conns = new Set(); this.seq = 0; this.sweepTimer = null; }
@@ -278,7 +359,9 @@ export class Hub {
       if (L.mem.length >= this.lbMax(L.mode)) { c.send({ t: 'lberr', e: 'full' }); return; }
       L.mem.push(this.lbSet(c, msg.nk, msg.ch)); c.lobby = code; this.joinRoom(c, 'l-' + code); this.lbTeams(L); this.lbPush(L); return;
     }
-    const L = this.lbOf(c); if (!L || L.started) return;
+    const L = this.lbOf(c); if (!L) return;
+    if (a === 'leave' && L.started) { this.leaveRoom(c, 'l-' + L.code); return; }
+    if (L.started) return;
     const me = L.mem.find(m => m.c === c), host = L.host === c;
     if (a === 'leave') { this.lbRemove(c); c.send({ t: 'lbk', why: 'leave' }); }
     else if (a === 'ch') { if (eng.CHAR_ORDER.includes(msg.ch) || msg.ch === 'random') { me.ch = msg.ch; this.lbPush(L); } }
@@ -294,8 +377,13 @@ export class Hub {
     const rnd = () => eng.CHAR_ORDER[Math.floor(Math.random() * eng.CHAR_ORDER.length)], pick = m => (m.ch === 'random' ? rnd() : m.ch);
     const room = 'l-' + L.code;
     if (L.mode === 'surv') {
-      if (L.mem.length > 1) { L.host.send({ t: 'lberr', e: 'surv' }); return; }      // 온라인 서바이벌은 아직: 혼자일 때만 시작(나머지는 AI)
-      L.host.send({ t: 'lbgo', mode: 'surv', ch: pick(L.mem[0]) }); this.lbRemove(L.host); return;
+      if (L.mem.length === 1) { L.host.send({ t: 'lbgo', mode: 'surv', ch: pick(L.mem[0]), solo: 1 }); this.lbRemove(L.host); return; }      // 혼자면 내 기기에서 바로 시작(나머지 AI)
+      L.started = true;
+      const humans = L.mem.map(m => ({ c: m.c, nk: m.nk, ch: pick(m) })), conns = new Array(8).fill(null), chars = new Array(8).fill(null), nicks = new Array(8).fill('AI');
+      humans.forEach((h, i) => { conns[i] = h.c; chars[i] = h.ch; nicks[i] = h.nk; });
+      for (let i = humans.length; i < 8; i++) chars[i] = rnd();
+      for (const h of humans) h.c.send({ t: 'lbgo', mode: 'surv', ch: h.ch });
+      this.sessions.set(room, new SurvSession(this, room, conns, chars, nicks)); return;
     }
     const half = this.lbMax(L.mode) / 2, T = [L.mem.filter(m => m.team === 0), L.mem.filter(m => m.team === 1)];
     if (T[0].length > half || T[1].length > half) { L.host.send({ t: 'lberr', e: 'team' }); return; }

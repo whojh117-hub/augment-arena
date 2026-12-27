@@ -458,7 +458,7 @@ class Game {
   pressAttackP(k, ang) { if (this.ph === 'fight') { this.players[k].atkBuf = ATK_BUFFER; this.players[k].atkAng = typeof ang === 'number' ? ang : null; } }
 
   update(dt) {
-    WALLS = this.walls;
+    WALLS = this.walls; if (this.surv) setWorld(SURV_SIZE, SURV_SIZE); else setWorld(960, 540);      // 서버에서 여러 판(서바이벌·대전)이 번갈아 돌아도 맵 크기가 섞이지 않게
     for (const f of this.fx) f.life -= dt;
     this.fx = this.fx.filter(f => f.life > 0);
     if (this.ph === 'count') {
@@ -491,6 +491,7 @@ class Game {
     if (!D.ult && Math.max(this.score[0], this.score[1]) >= 2) return 'ult';
     return null;
   }
+  isHuman(p) { return this.hs ? this.hs.has(p.idx) : !!(this.human0 && p.idx === 0); }      // 서바이벌에서 사람이 조작하는 자리 (온라인: hs = 사람 자리 번호들)
   isAI(p) { if (this.aiSeats && this.aiSeats.has(p.idx)) return true; return !this.remote && !this.practice && ((this.surv && !(this.human0 && p.idx === 0)) || (p.idx === 1 && !this.quad) || (p.idx === 0 && this.auto0)); }
   beginAug(k) {
     this.ph = 'aug'; this.augK = k; this.timer = this.augLim || 0;
@@ -1594,6 +1595,11 @@ class Game {
   stepSurv(dt) {      // 매 틱: 보스 등장 → 구역 → 몬스터 → 보스 → 죽음 → 겹침 → 투사체·구슬·정수·예고
     const P = this.players.filter(p => p.alive), Z = this.zone;
     for (const p of this.players) if (p.sTch > 0) p.sTch -= dt;
+    if (this.hs) for (const k of this.hs) {      // 온라인: 증강 고르는 동안에도 게임은 계속, 20초 안에 안 고르면 무작위
+      const p = this.players[k];
+      if (!p.sPick && p.sQ && p.sQ.length) { const kd = p.sQ.shift(), of = augOffers(p, kd); if (of.length) p.sPick = { kind: kd, offers: of, t: 20 }; }
+      else if (p.sPick) { p.sPick.t -= dt; if (p.sPick.t <= 0) this.pickSurv(k, p.sPick.offers[Math.floor(Math.random() * p.sPick.offers.length)]); }
+    }
     for (const p of this.players) {      // 웅덩이(둔화) · 풀숲(은신: 가까이 오거나 공격·피격하면 풀림)
       if (!p.alive) continue;
       p.inPond = svIn(SURV_MAP.pond, p.x, p.y, -8); if (p.grRv > 0) p.grRv -= dt;
@@ -1649,7 +1655,7 @@ class Game {
   survGain(p, g) {      // 구슬: 스탯은 쌓이고(최대 6개), 스킬·궁극기는 하나씩 교체. 사람은 3개 중 고르고, 컴퓨터는 무작위
     const kind = g === 'stat' ? 'stat' : g === 'skill' ? 'skill' : 'ult';
     if (kind === 'stat' && (p.augExtra || []).length >= 6) return;
-    if (this.human0 && !this.remote && p.idx === 0) { (p.sQ || (p.sQ = [])).push(kind); return; }      // 고르는 화면은 stepSurv에서 차례로 띄움
+    if (this.hs ? this.hs.has(p.idx) : (this.human0 && !this.remote && p.idx === 0)) { (p.sQ || (p.sQ = [])).push(kind); return; }      // 고르는 화면은 stepSurv에서 차례로 띄움
     const L = augOffers(p, kind), id = L[Math.floor(Math.random() * L.length)];
     if (id) this.survApply(p, kind, id);
   }
@@ -1663,7 +1669,7 @@ class Game {
   }
   pickSurv(k, id) { const p = this.players[k]; if (p && p.sPick && p.sPick.offers.includes(id)) { this.survApply(p, p.sPick.kind, id); p.sPick = null; } }
   stepSurvBots(dt) {      // 사람 자리도 컴퓨터: 구역·보스·위험 피하기·정수·구슬·몬스터 사냥은 여기서, 나머지 싸움은 엔진 AI가 함
-    for (const p of this.players) { if (!p.alive || (this.human0 && p.idx === 0)) continue; if (!this.survOverride(p, dt)) this.ai(p, dt); }      // human0: 0번은 사람이 직접 조작
+    for (const p of this.players) { if (!p.alive || this.isHuman(p)) continue; if (!this.survOverride(p, dt)) this.ai(p, dt); }      // human0: 0번은 사람이 직접 조작
   }
   survOverride(p, dt) {      // 생존 우선: 구역 > 위험 피하기 > 쫓아오는 몬스터 받아치기(체력 낮으면 도망) > 보스 거리·후반 보스 사냥 > 정수·구슬 > 사람 피하기 > 몬스터 사냥 > 떠돌기
     const Z = this.zone, f = p.hp / p.maxHp, D = v => Math.hypot(v.x - p.x, v.y - p.y);
