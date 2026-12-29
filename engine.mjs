@@ -1690,8 +1690,8 @@ class Game {
       if (bossLate && f >= 0.5 && Math.hypot(b.x - Z.x, b.y - Z.y) <= safeR - 60) { this.survAttack(p, b); return true; }      // 후반: 건강한 사람이 보스 사냥
       if (D(b) < Math.min(560, Math.max(260, safeR * 0.75))) { this.survAway(p, b); return true; }
     }
-    if (f < 0.7) { const e = this.sEss.filter(e => Math.hypot(e.x - Z.x, e.y - Z.y) < safeR - 60).sort((a, c) => D(a) - D(c))[0]; if (e && D(e) < 800) { this.survGo(p, e.x, e.y); return true; } }
-    const o = this.sOrb.filter(q => q.t > 0.6 && D(q) < 340).sort((a, c) => D(a) - D(c))[0];
+    if (f < 0.95) { const e = this.sEss.filter(e => !e.gone && Math.hypot(e.x - Z.x, e.y - Z.y) < safeR - 60).sort((a, c) => D(a) - D(c))[0]; if (e && D(e) < (f < 0.7 ? 1100 : 600)) { this.survGo(p, e.x, e.y); return true; } }      // 정수(회복 수정): 조금만 다쳐도 챙김
+    const spd = p.ch.speed || 200, o = this.sOrb.filter(q => q.t > D(q) / spd + 0.6 && D(q) < 1000 && Math.hypot(q.x - Z.x, q.y - Z.y) < safeR - 40).sort((a, c) => D(a) - D(c))[0];      // 증강 구슬은 멀리 있어도 시간 안에 닿으면 주우러 감
     if (o) { this.survGo(p, o.x, o.y); return true; }
     const near = this.players.filter(v => v !== p && v.alive && D(v) < 320);      // 나보다 센 사람은 피함
     const scary = near.find(v => f < 0.4 || v.hp > p.hp + 50);      // 많이 다쳤거나 훨씬 센 사람만 피함
@@ -1715,7 +1715,19 @@ class Game {
       const cx = b.x + b.vx * t - p.x, cy = b.y + b.vy * t - p.y; if (Math.hypot(cx, cy) > b.r + R + 14) continue;
       if (t < bt) { bt = t; best = { b, cx, cy, sp }; }
     }
-    if (!best) return false;
+    if (!best) {
+      let tl = null;
+      for (const f of this.fx) {      // 예고선(강타·돌진 등)
+        if (f.k !== 'tele' || f.life <= 0 || f.life > 0.9) continue; if (this.players.some(q => q === p && Math.hypot(f.x - q.x, f.y - q.y) < 40)) continue;
+        const c = Math.cos(f.a), sn = Math.sin(f.a), rx = p.x - f.x, ry = p.y - f.y, al = rx * c + ry * sn, pe = -rx * sn + ry * c;
+        if (al >= -R && al <= f.len + R && Math.abs(pe) <= f.w / 2 + R + 8) { const sd = pe >= 0 ? 1 : -1; tl = { mx: -sn * sd, my: c * sd }; break; }
+      }
+      if (!tl) { const ch = this.players.find(q => q !== p && q.alive && q.charge && Math.hypot(q.x - p.x, q.y - p.y) < 380); if (ch) { const dx = p.x - ch.x, dy = p.y - ch.y, l = Math.hypot(dx, dy) || 1; tl = { mx: -dy / l, my: dx / l }; } }
+      if (!tl) return false;
+      p.inp = { mx: tl.mx, my: tl.my }; this.wallSteer(p);
+      if (p.dashCd <= 0 && p.stun <= 0 && Math.random() < 0.05) p.want.dash = 1;      // 매 프레임 판정이라 낮은 확률로도 곧 대시함
+      return true;
+    }
     const nx = -best.b.vy / best.sp, ny = best.b.vx / best.sp, sg = (best.cx * nx + best.cy * ny) > 0 ? -1 : 1;      // 탄이 지나갈 선의 반대쪽 옆으로
     p.inp = { mx: nx * sg, my: ny * sg }; this.wallSteer(p);
     if (bt < 0.2 && p.dashCd <= 0 && p.stun <= 0 && p.want) p.want.dash = 1;
@@ -1741,7 +1753,11 @@ class Game {
     const A = atkOf(p), reach = A.type === 'melee' ? A.range + t.r : 280, d = Math.hypot(t.x - p.x, t.y - p.y);
     this.survCast(p, t, d, Math.atan2(t.y - p.y, t.x - p.x));
     if (A.type !== 'melee' && d < 170 && d > 1 && !(t.k === 'golem')) { p.aim = Math.atan2(t.y - p.y, t.x - p.x); const sx = -(t.y - p.y) / d, sy = (t.x - p.x) / d, sg = p.idx % 2 ? 1 : -1; p.inp = { mx: -(t.x - p.x) / d * 0.8 + sx * sg * 0.5, my: -(t.y - p.y) / d * 0.8 + sy * sg * 0.5 }; this.wallSteer(p); if (p.atkCd <= 0) this.basicAttack(p); return; }      // 원거리는 가까워지면 물러나며 쏨
-    if (d > reach) this.survGo(p, t.x, t.y); else { p.aim = Math.atan2(t.y - p.y, t.x - p.x); p.inp = { mx: 0, my: 0 }; if (p.atkCd <= 0) this.basicAttack(p); }
+    if (d > reach) this.survGo(p, t.x, t.y);
+    else {      // 때리는 동안 가만히 서 있지 않고 옆으로 조금씩 움직임
+      const ang = Math.atan2(t.y - p.y, t.x - p.x), sg = Math.floor(this.fightT / 1.3 + p.idx) % 2 ? 1 : -1, k = A.type === 'melee' ? 0.45 : 0.8;
+      p.aim = ang; p.inp = { mx: -Math.sin(ang) * sg * k, my: Math.cos(ang) * sg * k }; this.wallSteer(p); if (p.atkCd <= 0) this.basicAttack(p);
+    }
   }
   survGo(p, x, y) {      // 목표로 이동: 다른 사람과 너무 붙지 않게 살짝 밀어내고, 벽을 돌아감
     let dx = x - p.x, dy = y - p.y; const l = Math.hypot(dx, dy);
