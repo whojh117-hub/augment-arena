@@ -454,12 +454,12 @@ const SPAWN8 = SURV_MAP.starts && SURV_MAP.starts.length === 8 ? SURV_MAP.starts
 const SV_TAU = Math.PI * 2, SV_EO = t => 1 - (1 - t) ** 3;
 const SV_ZS = [[40, 950], [60, 770], [80, 600], [100, 440], [120, 290], [140, 120]];      // 안전 구역 축소: [시작 시각, 반지름], 20초마다 (보스가 살아 있는 동안 멈춤)
 const SV_HPUP = { stat: 10, skill: 15, ult: 25 };      // 증강 하나를 얻을 때마다 늘어나는 최대체력
-const SV_BOSS_T = 100;      // 보스 등장 1분 40초
+const SV_BOSS_T = 80;      // 보스 등장 1분 20초
 const SV_STAT = { slime: { hp: 200, r: 26, le: 240, respawn: 30 }, flower: { hp: 160, r: 26, le: 220, respawn: 40 }, golem: { hp: 320, r: 38, le: 280, respawn: 60 }, boss: { hp: 600, r: 66, le: 1e9, respawn: 0 } };      // le: 자리에서 이만큼까지만 쫓아옴
 const SV_MONS = [
-  ...[[790, 1070], [1490, 1070], [910, 1530], [1810, 970], [1350, 1930], [393, 742], [435, 1378], [702, 345]].map(p => ({ k: 'slime', x: p[0], y: p[1] })),
-  ...[[670, 1250], [1730, 1790], [1138, 1106]].map(p => ({ k: 'flower', x: p[0], y: p[1] })),
-  ...[[750, 1590], [1550, 710], [1150, 130], [1150, 2170]].map(p => ({ k: 'golem', x: p[0], y: p[1] }))];      // 슬라임 8 · 포자꽃 3 · 골렘 4
+  ...[[790, 1070], [1490, 1070], [910, 1530], [1810, 970], [1350, 1930], [393, 742], [435, 1378], [702, 345], [1255, 850], [1665, 1318], [528, 1079]].map(p => ({ k: 'slime', x: p[0], y: p[1] })),
+  ...[[670, 1250], [1730, 1790], [1138, 1106], [1446, 537]].map(p => ({ k: 'flower', x: p[0], y: p[1] })),
+  ...[[750, 1590], [1550, 710], [1150, 130], [1150, 2170], [1314, 1261]].map(p => ({ k: 'golem', x: p[0], y: p[1] }))];      // 슬라임 11 · 포자꽃 4 · 골렘 5
 const SV_ESS0 = [{ x: 890, y: 1310 }, { x: 1370, y: 930 }];      // 시작할 때 있는 정수 2개
 
 // ─────────────────────────────────────────────────────────────
@@ -864,7 +864,7 @@ class Game {
     }
     this.tq = [];
     this.minions = []; this.pw = []; this.pools = []; this.rebuildWalls();
-    this.bullets = []; this.fx = []; this.zones = []; this.fightT = 0; this.res = null; this.ph = 'count'; this.timer = COUNT_TIME;
+    this.bullets = []; this.fx = []; this.zones = []; this.fightT = 0; this.res = null; this.ph = 'count'; this.timer = this.surv ? 5 : COUNT_TIME;      // 서바이벌은 5초 카운트다운
     const m = this.map; this.bolts = []; this.boltT = m.bolt ? m.bolt.first : 0; this.heatT = m.heat ? m.heat.every : 0; this.ess = m.ess ? { up: false, t: m.ess.first } : null;
     if (this.surv) this.survReset();
   }
@@ -1919,7 +1919,7 @@ class Game {
       else if (tg && !m.st && m.cd <= 0 && d < 380) this.flowerSpit(m, tg);
     } else if (m.k === 'golem') {
       if (m.st === 'slam') return;
-      if (tg) { const d = Math.hypot(tg.x - m.x, tg.y - m.y), a = Math.atan2(tg.y - m.y, tg.x - m.x); if (d > 90) this.monMove(m, Math.cos(a) * 65 * dt, Math.sin(a) * 65 * dt); if (d < 130 && m.cd <= 0) this.golemSlam(m); }
+      if (tg) { const d = Math.hypot(tg.x - m.x, tg.y - m.y), a = Math.atan2(tg.y - m.y, tg.x - m.x); if (d > 90) this.monMove(m, Math.cos(a) * 80 * dt, Math.sin(a) * 80 * dt); if (d < 150 && m.cd <= 0) this.golemSlam(m); }
       else if (home > 6) { this.monMove(m, (m.hx - m.x) / home * 70 * dt, (m.hy - m.y) / home * 70 * dt); m.hp = Math.min(m.max, m.hp + 25 * dt); }
     } else if (m.k === 'boss') this.bossAI(m, dt, P);
   }
@@ -1945,11 +1945,11 @@ class Game {
       this.later(0.45, () => { for (const p of this.players) if (p.alive && Math.hypot(p.x - tx, p.y - ty) < 34 + R) this.dealDamage(m, p, 8, null); if (k === 2 && m.st === 'spit2') m.st = null; else if (m.st === 'spit2') m.st = 'spit'; });
     });
   }
-  golemSlam(m) {      // 내려찍기: 반경 110 예고 0.7초 뒤 15
-    m.st = 'slam'; m.t = 0; m.cd = 2.6; const x = m.x, y = m.y, RR = 110;
+  golemSlam(m) {      // 내려찍기: 반경 128 예고 0.7초 뒤 28
+    m.st = 'slam'; m.t = 0; m.cd = 2.0; const x = m.x, y = m.y, RR = 128;
     this.sDanger.push({ x, y, r: RR, end: this.fightT + 0.7 });
     this.sfxAdd(0.7, (c, u) => { c.save(); c.strokeStyle = '#ff6b4a'; c.lineWidth = 3; c.setLineDash([10, 7]); c.beginPath(); c.arc(x, y, RR, 0, SV_TAU); c.stroke(); c.fillStyle = `rgba(255,90,60,${0.1 + 0.25 * u})`; c.beginPath(); c.arc(x, y, RR * u, 0, SV_TAU); c.fill(); c.restore(); });
-    this.later(0.7, () => { m.st = null; if (!m.alive) return; this.sfxAdd(0.5, (c, u) => { c.save(); c.globalAlpha = 1 - u; c.strokeStyle = '#ffd0a0'; c.lineWidth = 10 * (1 - u) + 2; c.beginPath(); c.arc(x, y, (RR + 20) * SV_EO(u), 0, SV_TAU); c.stroke(); c.restore(); }); for (const p of this.players) if (p.alive && Math.hypot(p.x - x, p.y - y) < RR + R) this.dealDamage(m, p, 15, null); });
+    this.later(0.7, () => { m.st = null; if (!m.alive) return; this.sfxAdd(0.5, (c, u) => { c.save(); c.globalAlpha = 1 - u; c.strokeStyle = '#ffd0a0'; c.lineWidth = 10 * (1 - u) + 2; c.beginPath(); c.arc(x, y, (RR + 20) * SV_EO(u), 0, SV_TAU); c.stroke(); c.restore(); }); for (const p of this.players) if (p.alive && Math.hypot(p.x - x, p.y - y) < RR + R) this.dealDamage(m, p, 28, null); });
   }
   bossAI(b, dt, P) {      // 보스: 가까이 온 사람을 공격 (웨이브·볼리·돌진·돌 던지기·회전·주먹 중 랜덤, 같은 것 연속 X)
     if (b.busy > 0) { b.busy -= dt; return; }
@@ -5276,12 +5276,13 @@ function frame(now) {
       ctx.fillStyle = '#1a0d10ee'; ctx.strokeStyle = '#ff8a8a'; ctx.lineWidth = 2; rr(CW / 2 - tw / 2, 24, tw, 42, 21); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#ffd6d6'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(notice.txt, CW / 2, 46); ctx.restore(); } }
   if (game.ph === 'count') {
+    if (game.surv) { ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#000c'; ctx.font = 'bold 26px ' + FONT; ctx.lineWidth = 6; ctx.strokeText('🌲 서바이벌', CW / 2, 112); ctx.fillStyle = '#ffd24a'; ctx.fillText('🌲 서바이벌', CW / 2, 112); ctx.font = 'bold 17px ' + FONT; ctx.lineWidth = 4; ctx.strokeText('마지막 1명이 되세요 · 몬스터를 잡아 증강을 모으세요', CW / 2, 142); ctx.fillStyle = '#e8eefc'; ctx.fillText('마지막 1명이 되세요 · 몬스터를 잡아 증강을 모으세요', CW / 2, 142); banner(String(Math.max(1, Math.ceil(game.timer))), '게임 시작까지', '#fff', 270 - H / 2); } else {
     const mp = game.map || MAPS.basic; ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#000c';
     ctx.font = 'bold 30px ' + FONT; ctx.lineWidth = 6; ctx.strokeText(mp.icon + ' ' + mp.name + ' 맵', CW / 2, 112); ctx.fillStyle = '#ffd24a'; ctx.fillText(mp.icon + ' ' + mp.name + ' 맵', CW / 2, 112);
     ctx.font = 'bold 19px ' + FONT; ctx.lineWidth = 4; mp.fx.split(' · ').forEach((ln, i) => { ctx.strokeText(ln, CW / 2, 146 + i * 26); ctx.fillStyle = '#e8eefc'; ctx.fillText(ln, CW / 2, 146 + i * 26); });
-    banner(String(Math.max(1, Math.ceil(game.timer))), '라운드 ' + game.round + ' 준비!', '#fff');
+    banner(String(Math.max(1, Math.ceil(game.timer))), '라운드 ' + game.round + ' 준비!', '#fff'); }
   }
-  else if (game.ph === 'fight' && now - fightStartAt < 900) banner('FIGHT!', '', '#ffd24a');
+  else if (game.ph === 'fight' && now - fightStartAt < 900) banner(game.surv ? '시작!' : 'FIGHT!', '', '#ffd24a', game.surv ? 270 - H / 2 : 0);
   else if (game.ph === 'end' && game.res) {
     const w = game.res.w;
     if (w === 0) banner('라운드 승리!', game.score[0] + ' : ' + game.score[1], '#6be08a');
